@@ -1,6 +1,6 @@
 import argparse
 from uuid import uuid4
-from insights import record
+from insights import record, Summary
 import json
 import sys
 from contextlib import nullcontext
@@ -28,6 +28,10 @@ def consume(records, cells, rules, cursor):
     previous = {}
     profiles = {}
     count = total = resets = 0
+    summary = Summary()
+    last_ts = None
+    batch = []
+    insert = "INSERT INTO readings VALUES (?,?,?,?,?,?,?,?,?,?,?)"
     for row in clean_readings(records, timedelta(minutes=rules.lateness_minutes)):
         cell = row["cell_id"]
         current = int(row["dl_bytes_total"])
@@ -44,14 +48,24 @@ def consume(records, cells, rules, cursor):
             raise ValueError(f"Invalid availability {available} for {cell} at {ts}")
         if current < 0 or users < 0:
             raise ValueError(f"Invalid KPI for {cell} at {ts}")
-        detector.observe(cell, ts, available, users, volume, reset)
+        candidate = detector.observe(cell, ts, available, users, volume, reset)
         vendor = cells[cell]["vendor"]
         percent = prb_percent(vendor, row["prb_util"])
         if cursor is not None:
-            cursor.execute("INSERT INTO readings VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                           (cell, ts.isoformat(), int(row["ingest_seq"]), current, volume,
-                            available, users, float(percent) if percent is not None else None,
-                            reset, row["drop_calls"] or None, row["call_attempts"] or None))
+            if ts != last_ts:
+                last_ts = ts
+                stamp = ts.isoformat()
+                day = stamp[:10]
+                slot = ts.hour * 12 + ts.minute // 5
+            summary.add(cell, day, slot, available, volume, reset, stamp, detector.retired.get(cell), ts)
+            if candidate is not None:
+                cursor.execute("INSERT INTO candidates VALUES (?,?,?)", (cell, stamp, candidate))
+            batch.append((cell, stamp, int(row["ingest_seq"]), current, volume, available, users,
+                          float(percent) if percent is not None else None, reset,
+                          row["drop_calls"] or None, row["call_attempts"] or None))
+            if len(batch) == 512:
+                cursor.executemany(insert, batch)
+                batch.clear()
         if percent is not None:
             prb_sum += percent
             value = float(row["prb_util"])
@@ -59,8 +73,10 @@ def consume(records, cells, rules, cursor):
             profile["n"] += 1
             profile["above_one"] += value > 1
             profile["maximum"] = max(profile["maximum"], value)
+    if batch:
+        cursor.executemany(insert, batch)
     detector.finish()
-    return dict(count=count, total=total, resets=resets, profiles=profiles,
+    return dict(summary=summary, count=count, total=total, resets=resets, profiles=profiles,
                 prb_sum=prb_sum, down=detector.down, sleep=detector.sleep)
 
 
@@ -109,7 +125,8 @@ def execute(data, rules, output, run_id):
                 raise ValueError("Empty KPI feed")
             report = aggregate(raw, results, cells, vendors, windows)
             if output:
-                build_snapshot(folder, output / "nightwatch.db", cells, windows, report, rules, attempt, late)
+                build_snapshot(folder, output / "nightwatch.db", cells, windows, report, rules, attempt, late,
+                               [r["summary"] for r in results])
                 publish(output / "profile.json", report)
                 publish(output / "answers.json", report["answers"])
             return report

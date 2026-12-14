@@ -68,11 +68,22 @@ class Detector:
         self.history[slot] = (ts, volume if continuous and available == 300 else 0)
         self.last[cell] = ts
 
-        kind = None
+        # Store every slot that could qualify under any positive threshold.
+        candidate = None
         if available == 0:
-            kind = "down"
+            candidate = 0
         elif (continuous and available == 300 and volume == 0 and users == 0
-              and prior_ts == ts - DAY and baseline >= self.rules.sleep_baseline_bytes):
+              and prior_ts == ts - DAY and baseline > 0):
+            candidate = baseline
+        self.apply_candidate(cell, ts, candidate)
+        return candidate
+
+    def apply_candidate(self, cell, ts, candidate):
+        # Missing or skipped slots break runs via the end-time check below.
+        kind = None
+        if candidate == 0:
+            kind = "down"
+        elif candidate is not None and candidate >= self.rules.sleep_baseline_bytes:
             kind = "sleep"
 
         run = self.active.get(cell)
@@ -83,7 +94,7 @@ class Detector:
             run["end"] = ts + STEP
             run["count"] += 1
             if kind == "sleep":
-                run["yesterday_bytes"] += baseline
+                run["yesterday_bytes"] += candidate
 
     def close(self, cell):
         run = self.active.pop(cell, None)

@@ -1,11 +1,13 @@
 """Local read-only console API. Simulations never publish a new snapshot."""
 from contextlib import closing
 import json
+from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 from threading import Lock
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
@@ -62,7 +64,7 @@ def handover(report, replay):
 
 def create_app(output=Path("output")):
     app = FastAPI(title="NightWatch")
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=1)
     database = output / "nightwatch.db"
     lock = Lock()
     web = Path(__file__).parent / "web"
@@ -75,14 +77,36 @@ def create_app(output=Path("output")):
     def script():
         return FileResponse(web / "console.js", media_type="text/javascript")
 
-    @app.get("/api/replay")
-    def replay():
+    def version():
+        # Published snapshots are immutable and atomically replaced on each build.
+        try:
+            stat = database.stat()
+        except FileNotFoundError:
+            raise HTTPException(503, "Run python main.py process to create the snapshot.")
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def encode(payload):
+        body = payload.encode()
+        return body, 'W/"' + sha256(body).hexdigest() + '"'
+
+    def respond(request, cached):
+        body, tag = cached
+        headers = {"ETag": tag, "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers=headers)
+        return Response(body, media_type="application/json", headers=headers)
+
+    @lru_cache(maxsize=1)
+    def replay_payload(generation):
         with connect(database) as db:
             report, rules, retries = db.execute("SELECT * FROM snapshot").fetchone()
             data = db.execute("SELECT payload FROM replay").fetchone()[0]
-        return Response('{"report":'+report+',"rules":'+rules+',"retries":'+str(retries)+
-                        ',"replay":'+data+'}', media_type="application/json",
-                        headers={"Cache-Control": "no-store"})
+        return encode('{"report":'+report+',"rules":'+rules+',"retries":'+str(retries)+
+                      ',"replay":'+data+'}')
+
+    @app.get("/api/replay")
+    def replay(request: Request):
+        return respond(request, replay_payload(version()))
 
     @app.get("/api/history")
     def history():
@@ -95,8 +119,8 @@ def create_app(output=Path("output")):
                 e["details"] = json.loads(e["details"])
             return events
 
-    @app.get("/api/cells/{cell}")
-    def evidence(cell: str):
+    @lru_cache(maxsize=16)
+    def cell_payload(generation, cell):
         with connect(database) as db:
             info = db.execute("SELECT * FROM cells WHERE cell_id=?", (cell,)).fetchone()
             if not info:
@@ -105,9 +129,15 @@ def create_app(output=Path("output")):
             series = rows(db, """SELECT cell_id,ts,traffic_bytes,avail_sec,rrc_conn,prb_pct,reset
                        FROM readings WHERE cell_id IN (SELECT cell_id FROM cells WHERE site_id=?)
                        ORDER BY cell_id,ts""", site)
-            return dict(cell=dict(info), series=series,
+            payload = dict(cell=dict(info), series=series,
                         maintenance=rows(db, "SELECT * FROM maintenance WHERE site_id=?", site),
                         windows=rows(db, "SELECT * FROM sleeping WHERE cell_id=?", cell))
+
+        return encode(json.dumps(payload, separators=(",", ":"), allow_nan=False))
+
+    @app.get("/api/cells/{cell}")
+    def evidence(request: Request, cell: str):
+        return respond(request, cell_payload(version(), cell))
 
     @app.get("/api/handover")
     def download():
@@ -126,10 +156,17 @@ def create_app(output=Path("output")):
                 original = json.loads(db.execute("SELECT report_json FROM snapshot").fetchone()[0])
                 cells = {r["cell_id"]: dict(r) for r in db.execute("SELECT * FROM cells")}
                 detector = Detector(cells, rules)
-                for row in db.execute("""SELECT cell_id,ts,avail_sec,rrc_conn,traffic_bytes,reset
-                                         FROM readings ORDER BY ts,cell_id"""):
-                    detector.observe(row[0], interval(row[1]), *row[2:])
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='candidates'").fetchone():
+                    for cell, ts, baseline in db.execute(
+                            "SELECT cell_id,ts,baseline FROM candidates ORDER BY ts,cell_id"):
+                        detector.apply_candidate(cell, interval(ts), baseline)
+                else:
+                    # Snapshots created before candidate indexing still work.
+                    for row in db.execute("""SELECT cell_id,ts,avail_sec,rrc_conn,traffic_bytes,reset
+                                             FROM readings ORDER BY ts,cell_id"""):
+                        detector.observe(row[0], interval(row[1]), *row[2:])
                 detector.finish()
+                detector.sleep.sort(key=lambda e: (e['cell'], e['start']))
                 incidents = merge_incidents(detector.down, rows(db, "SELECT * FROM maintenance"))
                 return dict(before=original["answers"],
                             after={**original["answers"], "A3": sum(not e["planned"] for e in incidents),

@@ -53,3 +53,31 @@ class ConsoleTests(TestCase):
         event = self.client.get("/api/history").json()[0]
         self.assertIn("Invalid availability", event["details"]["reason"])
         self.assertEqual(self.client.get("/api/replay").status_code, 503)
+    def test_revalidation_after_atomic_refresh(self):
+        run(self.root, Rules(workers=1), self.output)
+        paths = ["/api/replay", "/api/cells/A"]
+        tags = {}
+        for path in paths:
+            response = self.client.get(path)
+            tags[path] = {"If-None-Match": response.headers["ETag"]}
+            cached = self.client.get(path, headers=tags[path])
+            self.assertEqual((cached.status_code, cached.content), (304, b""))
+        self.feed.write_text(self.feed.read_text().replace("A,5,12", "A,9,12"))
+        run(self.root, Rules(workers=1), self.output)
+        for path in paths:
+            fresh = self.client.get(path, headers=tags[path])
+            self.assertEqual(fresh.status_code, 200)
+            self.assertNotEqual(fresh.headers["ETag"], tags[path]["If-None-Match"])
+        self.assertEqual(self.client.get(paths[0]).json()["report"]["total_bytes"], 6)
+
+    def test_simulation_keeps_subthreshold_slots_and_breaks_on_gaps(self):
+        lines = [",".join(FIELDS)]
+        for day, volumes in [(7, [1, 5, 8, 15, 19]), (8, [20]*5)]:
+            for i, counter in enumerate(volumes):
+                lines.append(f"{len(lines)},2026-12-{day:02}T00:{i*5:02}:00Z,A,{counter},14,0,0,0,300")
+        self.feed.write_text("\n".join(lines))
+        run(self.root, Rules(workers=1), self.output)
+        for threshold, counts in [(3, [4]), (4, [1, 2]), (8, [])]:
+            result = self.client.post("/api/simulate", json=dict(incident_min_intervals=1,
+                sleep_min_intervals=1, sleep_baseline_bytes=threshold)).json()
+            self.assertEqual([e["count"] for e in result["sleeping"]], counts)

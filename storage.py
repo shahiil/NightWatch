@@ -15,24 +15,35 @@ COLUMNS = """
 """
 
 
+def create_tables(db):
+    db.execute(f"CREATE TABLE readings ({COLUMNS})")
+    db.execute("CREATE TABLE candidates(cell_id TEXT, ts TEXT, baseline INTEGER)")
+
+
 @contextmanager
 def shard(folder, index):
     with closing(sqlite3.connect(folder / f"{index}.db")) as db, db:
-        db.execute(f"CREATE TABLE readings ({COLUMNS})")
+        # Disposable scratch files are rebuilt from the feed after any failure.
+        db.execute("PRAGMA journal_mode=OFF")
+        db.execute("PRAGMA synchronous=OFF")
+        create_tables(db)
         yield db.cursor()
 
 
-def build_snapshot(folder, destination, cells, windows, report, rules, retries, late):
+def build_snapshot(folder, destination, cells, windows, report, rules, retries, late, summaries):
     staged = folder / "snapshot.db"
     with closing(sqlite3.connect(staged)) as db:
-        db.execute(f"CREATE TABLE readings ({COLUMNS})")
+        db.execute("PRAGMA cache_size=-16384")
+        create_tables(db)
         for index in range(rules.workers):
             db.execute("ATTACH DATABASE ? AS part", (str(folder / f"{index}.db"),))
             with db:
                 db.execute("INSERT INTO readings SELECT * FROM part.readings")
+                db.execute("INSERT INTO candidates SELECT * FROM part.candidates")
             db.execute("DETACH DATABASE part")
 
         db.executescript("""
+            BEGIN;
             CREATE UNIQUE INDEX by_cell ON readings(cell_id, ts);
             CREATE INDEX by_time ON readings(ts, cell_id);
             CREATE TABLE cells(cell_id TEXT PRIMARY KEY, site_id, cluster, vendor,
@@ -68,7 +79,7 @@ def build_snapshot(folder, destination, cells, windows, report, rules, retries, 
         if totals != (report["answers"]["A1"], report["total_bytes"], report["resets"]):
             raise ValueError("Stored readings disagree with the pipeline report")
         db.row_factory = sqlite3.Row
-        replay = prepare(db, report, late)
+        replay = prepare(db, report, late, summaries)
         db.row_factory = None
         with db:
             db.execute("CREATE TABLE replay(payload TEXT)")

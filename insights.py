@@ -32,7 +32,31 @@ def vendor_audit(profiles):
     return audit
 
 
-def prepare(db, report, late):
+class Summary:
+    """Workers own disjoint cells. Transfer one byte per slot instead of full readings."""
+    def __init__(self):
+        self.days = {}
+        self.traffic = Counter()
+        self.available = self.observed = 0
+        self.resets = []
+        self.retired = Counter()
+
+    def add(self, cell, day, slot, sec, volume, reset, stamp, retirement, ts):
+        self.traffic[cell] += volume
+        if reset:
+            self.resets.append((stamp, cell))
+        if retirement and ts >= retirement:
+            self.retired[cell] += 1
+            return
+        key = cell, day
+        if key not in self.days:
+            self.days[key] = bytearray(b"?" * 288)
+        self.days[key][slot] = 68 if sec == 0 else 72  # D or H
+        self.available += sec
+        self.observed += 1
+
+
+def prepare(db, report, late, summaries):
     cells = {r["cell_id"]: dict(r) for r in db.execute("SELECT * FROM cells ORDER BY cell_id")}
     timeline = {r["ts"]: dict(r) for r in db.execute("SELECT * FROM timeline ORDER BY ts")}
     first, last = interval(min(timeline)), interval(max(timeline))
@@ -50,21 +74,21 @@ def prepare(db, report, late):
     reset_rows = []
     available = observed = 0
     by_vendor, by_cluster, by_site = Counter(), Counter(), Counter()
-    for cell, ts, sec, volume, reset in db.execute(
-            "SELECT cell_id, ts, avail_sec, traffic_bytes, reset FROM readings"):
-        i = slots[ts]
-        if states[cell][i] == ord("R"):
-            retired_activity[cell] += 1
-        else:
-            states[cell][i] = ord("D" if sec == 0 else "H")
-            available += sec
-            observed += 1
-        if reset:
-            reset_rows.append((ts, cell))
-        info = cells[cell]
-        by_vendor[info["vendor"]] += volume
-        by_cluster[info["cluster"] or "Unknown"] += volume
-        by_site[info["site_id"]] += volume
+    for summary in summaries:
+        retired_activity.update(summary.retired)
+        reset_rows.extend(summary.resets)
+        available += summary.available
+        observed += summary.observed
+        for (cell, day), values in summary.days.items():
+            i = slots[day + "T00:00:00+00:00"]
+            stop = states[cell].find(b"R", i, i+288)
+            length = stop - i if stop >= 0 else min(288, n-i)
+            states[cell][i:i+length] = values[:length]
+        for cell, volume in summary.traffic.items():
+            info = cells[cell]
+            by_vendor[info["vendor"]] += volume
+            by_cluster[info["cluster"] or "Unknown"] += volume
+            by_site[info["site_id"]] += volume
     for event in report["incidents"]:
         if event["planned"]:
             for key in event["cells"]:

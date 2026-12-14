@@ -20,7 +20,7 @@ The UTC replay begins at midnight. One step advances five minutes, with one step
 
 The replay payload is prepared once during processing. Gaps count missing active slots in the assessment's 48-hour window starting at midnight UTC on the first observed date. Retired slots are separate. Availability divides available seconds by possible seconds for observed active readings only. Out-of-order rows have timestamps earlier than the latest timestamp already seen anywhere in the raw stream. Arrival delay in wall-clock time is unknown. Vendor scale flags use observed ranges and are heuristics. Invalid cleaned availability stops publication and appears in failure history. The history panel reads the 100 latest events from output/history.db, including retries and failed runs.
 
-The simulator runs the same detectors on the stored clean readings and compares A3 and A5 without changing the snapshot. Ingestion settings require a separate CLI run. The simulator does not predict an unreleased traffic rule.
+The simulator applies the same rules to candidate intervals from the stored clean readings and compares A3 and A5 without changing the snapshot. Ingestion settings require a separate CLI run. The simulator does not predict an unreleased traffic rule.
 
 The default run builds output/nightwatch.db and exports two JSON files. Use --data PATH to select another input folder.
 
@@ -62,14 +62,33 @@ Mean PRB excludes empty readings and includes zero. The pipeline uses decimal ar
 
 For A5, we flag at least six consecutive fully available intervals with no connected users and no counter increase. Each matching interval a day earlier must have carried at least 10 MB at full availability. This threshold separates the observed multi-GB events from recurring quiet periods. A gap or counter reset makes the corresponding delta unsuitable for comparison. A cell can have several evidence windows but appears once in A5. Detection stops at decommissioning. One prior day provides limited evidence, and this conservative rule can miss short or low-traffic events.
 
+## Database and HTTP performance
+
+Workers batch 512 SQLite inserts and build the replay states while cleaning each cell. Only the disposable worker files skip journaling and synchronous writes. The staged snapshot retains SQLite durability settings, verification and atomic publication. The time index includes cell ID so timeline aggregation retains a consistent order.
+
+The candidates table stores down slots with baseline zero, and fully available zero-traffic slots with zero connected users and a positive, comparable prior-day baseline. This retains all qualifying possibilities for the simulator's positive thresholds, including isolated slots. Gaps still break runs. Rebuild the snapshot to enable this shortcut. Older databases fall back to a full scan.
+
+The API caches serialized replay data and up to 16 cell responses per process. Keys include file identity, modification time and size. Changed snapshots invalidate lookups. A matching If-None-Match header allows a private 304 response. History stays uncached.
+
+Run python benchmark_api.py against a running local server. The measured medians include gzip and HTTP transfer over loopback with an open connection. GET measurements use 20 requests and simulation uses three. The replay cache is warmed and no conditional headers are sent. These are local timings, not browser rendering times.
+
+| Request | Earlier ms | Optimized ms |
+|---|---:|---:|
+| Replay | 65.26 | 6.97 |
+| Distinct cell lookups | 69.62 | 25.44 |
+| Repeated cell lookup | 71.14 | 6.48 |
+| Default simulation | 1389.43 | 14.83 |
+
 ## Current benchmark including SQLite, quality checks and replay
 
 Three runs per setting on 277,797 input rows, including process startup, database construction, indexes, validation and JSON exports. All six reports matched the pre-storage reference. Other local activity varied during measurement.
 
 | Workers | Median seconds | Rows/s | Sampled peak RSS MiB |
 |---|---:|---:|---:|
-| 1 | 9.776 | 28,417 | 88.3 |
-| 4 | 9.276 | 29,948 | 160.1 |
+| 1 | 7.257 | 38,279 | 89.1 |
+| 4 | 5.715 | 48,605 | 161.3 |
+
+The same-session four-worker baseline at a1dd223 took 8.166 seconds (34,017 rows/s).
 
 ## Earlier measurements through A5 without database writes
 
