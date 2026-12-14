@@ -1,0 +1,10 @@
+*.csv
+data/*
+!data/.gitkeep
+output/
+*.db
+*.sqlite*
+__pycache__/
+.pytest_cache/
+.venv/
+.env
