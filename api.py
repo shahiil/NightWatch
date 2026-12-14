@@ -80,6 +80,10 @@ def create_app(output=Path("output")):
     def script():
         return FileResponse(web / "console.js", media_type="text/javascript")
 
+    @app.get("/favicon.svg")
+    def favicon():
+        return FileResponse(web / "favicon.svg", media_type="image/svg+xml")
+
     def version():
         # Published snapshots are immutable and atomically replaced on each build.
         try:

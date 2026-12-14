@@ -26,6 +26,12 @@ class ConsoleTests(TestCase):
             "4,2026-12-07T00:05:00Z,B,9,25,1,0,1,300\n")
         self.client = TestClient(create_app(self.output))
 
+    def test_favicon(self):
+        response = self.client.get("/favicon.svg")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "image/svg+xml")
+        self.assertIn(b"<svg", response.content)
+
     def test_replay_and_simulation(self):
         run(self.root, Rules(workers=1), self.output)
         baseline = self.client.get("/api/replay").json()
