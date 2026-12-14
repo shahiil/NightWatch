@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from detection import Detector, merge_incidents, prb_percent
 from dispatcher import dispatch
-from pipeline import interval, clean_readings, rows, traffic
+from pipeline import interval, clean_readings, traffic
+from validation import inventory, fingerprint
 
 
 def analyse(records, cells, index, *, rules, folder):
@@ -102,23 +103,21 @@ def run(data, rules, output=None):
 
 
 def execute(data, rules, output, run_id):
-    cells = {r["cell_id"]: r for r in rows(data / "cells.csv", ["cell_id", "site_id", "vendor"])}
+    cells, windows = inventory(data)
     vendors = {key: r["vendor"] for key, r in cells.items()}
-    windows = list(rows(data / "maintenance.csv", ["ticket", "site_id", "start_ist", "end_ist"]))
-    if not cells:
-        raise ValueError("Empty cell inventory")
+    hashes = {name: fingerprint(data / name) for name in ("cells.csv", "maintenance.csv")}
     for attempt in range(rules.max_retries + 1):
         with TemporaryDirectory(dir=output) if output else nullcontext() as temp:
             folder = Path(temp) if temp else None
             job = partial(analyse, rules=rules, folder=folder)
             try:
-                raw, results, late = dispatch(data / "kpi_5min.csv", cells, rules.workers,
-                                        rules.batch_size, job)
-            except (EOFError, ConnectionError, ChildProcessError) as exc:
+                raw, results, late, hashes["kpi_5min.csv"] = dispatch(data / "kpi_5min.csv", cells, rules.workers,
+                                        rules.batch_size, job, rules.worker_timeout_seconds)
+            except (EOFError, ConnectionError, ChildProcessError, TimeoutError) as exc:
                 if attempt == rules.max_retries:
                     raise
-                record(output, run_id, "retry", attempt=attempt+1, reason=type(exc).__name__)
-                print(f"Worker disconnected ({exc}). Restarting feed, retry {attempt+1}.",
+                record(output, run_id, "retry", attempt=attempt+1, reason=str(exc) or type(exc).__name__)
+                print(f"Worker unavailable ({exc}). Restarting feed, retry {attempt+1}.",
                       file=sys.stderr)
                 continue
             if raw == 0:
@@ -126,7 +125,7 @@ def execute(data, rules, output, run_id):
             report = aggregate(raw, results, cells, vendors, windows)
             if output:
                 build_snapshot(folder, output / "nightwatch.db", cells, windows, report, rules, attempt, late,
-                               [r["summary"] for r in results])
+                               [r["summary"] for r in results], hashes)
                 publish(output / "profile.json", report)
                 publish(output / "answers.json", report["answers"])
             return report

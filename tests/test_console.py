@@ -99,7 +99,47 @@ class ConsoleTests(TestCase):
         self.assertEqual(result["total_bytes"], 7)
         self.assertEqual(result["answers"]["A7"], 1)
         self.assertEqual(result, revision(database, late))
+        from main import publish
+        publish(self.output/"change.json", result)
+        self.assertEqual(self.client.get("/api/change").json()["answers"], result["answers"])
+        self.assertIn("Collector revision", self.client.get("/api/handover").text)
+        publish(self.output/"change.json", dict(result, snapshot_ns=0))
+        self.assertIsNone(self.client.get("/api/change").json())
         self.assertEqual(initial, database.read_bytes())
         late.write_text(late.read_text().replace("7,14,0,0,0,0", "7,14,0,0,0,300"))
         revised = revision(database, late)
         self.assertEqual((revised["answers"]["A3"],revised["answers"]["A7"]), (1,0))
+    def test_stalled_worker_recovery(self):
+        import sqlite3
+        from contextlib import closing
+        from unittest.mock import patch
+        from dispatcher import dispatch
+        from validation import fingerprint
+
+        attempts = []
+        def freeze_once(path, cells, workers, size, job, timeout):
+            attempts.append(1)
+            if len(attempts) == 1:
+                return dispatch(path, cells, workers, size, freeze, timeout=1)
+            return dispatch(path, cells, workers, size, job, timeout=timeout)
+
+        with patch("main.dispatch", side_effect=freeze_once):
+            run(self.root, Rules(workers=1), self.output)
+        events = self.client.get("/api/history").json()
+        self.assertEqual([e["state"] for e in events], ["completed", "retry", "started"])
+        self.assertIn("stalled", events[1]["details"]["reason"])
+        with closing(sqlite3.connect(self.output/"nightwatch.db")) as db:
+            saved = dict(db.execute("SELECT * FROM inputs"))
+            self.assertEqual(saved["kpi_5min.csv"], fingerprint(self.feed))
+
+    def test_duplicate_inventory(self):
+        inventory = self.root/"cells.csv"
+        with inventory.open("a") as stream:
+            stream.write("A,S,ALPHA,\n")
+        with self.assertRaisesRegex(ValueError, "duplicate inventory"):
+            run(self.root, Rules(workers=1), self.output)
+
+
+def freeze(records, cells, index):
+    from time import sleep
+    sleep(60)

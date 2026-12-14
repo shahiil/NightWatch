@@ -108,6 +108,15 @@ def create_app(output=Path("output")):
     def replay(request: Request):
         return respond(request, replay_payload(version()))
 
+    @app.get("/api/change")
+    def change():
+        path = output / "change.json"
+        if path.exists() and database.exists():
+            revision = json.loads(path.read_text(encoding="utf-8"))
+            if revision["snapshot_ns"] == database.stat().st_mtime_ns:
+                return revision
+        return None
+
     @app.get("/api/history")
     def history():
         path = output / "history.db"
@@ -144,7 +153,15 @@ def create_app(output=Path("output")):
         with connect(database) as db:
             report = json.loads(db.execute("SELECT report_json FROM snapshot").fetchone()[0])
             data = json.loads(db.execute("SELECT payload FROM replay").fetchone()[0])
-        return PlainTextResponse(handover(report, data), headers={
+        text = handover(report, data)
+        revised = change()
+        if revised:
+            answers = revised["answers"]
+            text += ("\n## Collector revision (three consecutive down intervals)\n\n"
+                     f"{revised['inserted']} gaps filled and {revised['replaced']} readings replaced. "
+                     f"Revised traffic was {answers['A6']} GB with {answers['A7']} unplanned incidents. "
+                     "The investigation list above uses the original two-interval rule.\n")
+        return PlainTextResponse(text, headers={
             "Content-Disposition": 'attachment; filename="NightWatch-handover.md"'})
 
     @app.post("/api/simulate")

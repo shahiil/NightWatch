@@ -1,6 +1,7 @@
 {
   "workers": 4,
   "batch_size": 2048,
+  "worker_timeout_seconds": 30,
   "max_retries": 1,
   "lateness_minutes": 120,
   "incident_min_intervals": 2,

@@ -33,6 +33,14 @@ async function historyLog(){
 }
 async function init(){
   const {report:r,rules,replay:d}=await get("/api/replay");
+  const patch=await get("/api/change");
+  if(patch){
+    const a=patch.answers;
+    el("revision").hidden=false;
+    show("revised",patch.late_rows+" late readings · "+patch.inserted+" gaps filled · "+patch.replaced+
+      " replaced · Traffic "+a.A2+" → "+a.A6+" GB · Unplanned incidents "+a.A3+" → "+a.A7+
+      " (three consecutive down intervals)");
+  }
   const frames=d.timeline, n=frames.length, seek=el("seek"), map=el("map"), chart=el("traffic");
   const slot = t => Math.floor((Date.parse(t)-Date.parse(frames[0].ts))/300000);
   const suspects = [...new Set(r.sleeping.map(e=>e.cell))];

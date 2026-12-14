@@ -30,7 +30,7 @@ def shard(folder, index):
         yield db.cursor()
 
 
-def build_snapshot(folder, destination, cells, windows, report, rules, retries, late, summaries):
+def build_snapshot(folder, destination, cells, windows, report, rules, retries, late, summaries, hashes):
     staged = folder / "snapshot.db"
     with closing(sqlite3.connect(staged)) as db:
         db.execute("PRAGMA cache_size=-16384")
@@ -82,6 +82,8 @@ def build_snapshot(folder, destination, cells, windows, report, rules, retries, 
         replay = prepare(db, report, late, summaries)
         db.row_factory = None
         with db:
+            db.execute("CREATE TABLE inputs(name TEXT PRIMARY KEY, sha256 TEXT)")
+            db.executemany("INSERT INTO inputs VALUES (?,?)", hashes.items())
             db.execute("CREATE TABLE replay(payload TEXT)")
             db.execute("INSERT INTO replay VALUES (?)", (json.dumps(replay),))
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):

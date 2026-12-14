@@ -1,7 +1,7 @@
 """Reconcile the collector backfill without changing the original snapshot."""
 from collections import defaultdict
 from contextlib import closing
-from datetime import datetime
+from validation import validate, fingerprint
 from decimal import Decimal
 import json
 import sqlite3
@@ -21,6 +21,7 @@ def revision(database, late):
         updates = defaultdict(dict)
         count = 0
         for row in rows(late, FIELDS):
+            validate(row)
             count += 1
             cell = row["cell_id"]
             ts = interval(row["ts"])
@@ -70,4 +71,4 @@ def revision(database, late):
         return dict(answers=answers, late_rows=count, affected_cells=len(updates),
                     inserted=inserted, replaced=replaced, ignored=count-inserted-replaced,
                     total_bytes=total, clean=answers["A1"]+inserted, incidents=incidents,
-                    snapshot_ns=database.stat().st_mtime_ns)
+                    late_sha256=fingerprint(late), snapshot_ns=database.stat().st_mtime_ns)

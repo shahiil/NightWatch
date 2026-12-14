@@ -64,7 +64,7 @@ class StreamingTests(TestCase):
         rules = Rules(workers=2, batch_size=1)
         attempts = []
 
-        def disconnect_once(path, cells, workers, size, job):
+        def disconnect_once(path, cells, workers, size, job, timeout):
             attempts.append(1)
             if len(attempts) == 1:
                 return dispatch(path, cells, workers, size, disconnect)

@@ -16,7 +16,7 @@ Open http://127.0.0.1:8000/ for the functional preview or /docs for the FastAPI 
 
 ## Investigate a shift
 
-The UTC replay begins at midnight. One step advances five minutes, with one step per second at 1×. Drag the slider, choose an incident, or click a cell on the Canvas map. A planned incident shows its maintenance ticket. The cell investigation compares both days and shows same-site traffic, user counts, availability, resets and coverage. Missing values break the plot. Download the Markdown handover from /api/handover.
+The UTC replay begins at midnight. One step advances five minutes, with one step per second at 1Ã—. Drag the slider, choose an incident, or click a cell on the Canvas map. A planned incident shows its maintenance ticket. The cell investigation compares both days and shows same-site traffic, user counts, availability, resets and coverage. Missing values break the plot. Download the Markdown handover from /api/handover.
 
 The replay payload is prepared once during processing. Gaps count missing active slots in the assessment's 48-hour window starting at midnight UTC on the first observed date. Retired slots are separate. Availability divides available seconds by possible seconds for observed active readings only. Out-of-order rows have timestamps earlier than the latest timestamp already seen anywhere in the raw stream. Arrival delay in wall-clock time is unknown. Vendor scale flags use observed ranges and are heuristics. Invalid cleaned availability stops publication and appears in failure history. The history panel reads the 100 latest events from output/history.db, including retries and failed runs.
 
@@ -32,7 +32,7 @@ Place kpi_late.csv in the project root or data/. A normal default process run ap
 
 The change command reads the late file, indexed histories of touched cells and saved down candidates. It never opens kpi_5min.csv. Highest ingest_seq wins per cell and slot. The corrected cell history replaces its contribution to total traffic, including the next counter delta and resets. All cells use a three-slot minimum before site merging and maintenance classification. Reapplying the file starts from the same immutable baseline.
 
-The replay, simulator and profile.json describe A1–A5. The combined output/answers.json adds A6 and A7. See output/change.json for the revised incident list and patch counts. Use --late explicitly with custom data directories.
+The replay, simulator and profile.json describe A1â€“A5. The combined output/answers.json adds A6 and A7. See output/change.json for the revised incident list and patch counts. Use --late explicitly with custom data directories.
 
 ## Rules and comparison runs
 
@@ -47,7 +47,9 @@ Workers insert cleaned readings into private temporary SQLite databases. The par
 
 Use short read-only connections to output/nightwatch.db. The snapshot table holds the complete report, applied rules and retry count. The timeline table holds precomputed five-minute network summaries. The readings table stores UTC ISO timestamps, counters, traffic deltas, PRB percentages, availability and call metrics. The cells, maintenance, incidents and sleeping tables support drill-downs. Maintenance times retain IST. One cell may have multiple sleeping windows.
 
-A worker disconnect triggers a full replay from the start in a fresh temporary folder. The default is one retry. Invalid inputs fail without retry. A failed build leaves the previous database in place. A long-lived reader on Windows can block file replacement beyond the half-second retry window. Database and JSON exports publish separately, so the database is authoritative if a JSON export fails. There is no timeout for a stalled worker or checkpoint resume.
+A worker disconnect triggers a full replay from the start in a fresh temporary folder. The default is one retry. Invalid inputs fail without retry. A failed build leaves the previous database in place. A long-lived reader on Windows can block file replacement beyond the half-second retry window. Database and JSON exports publish separately, so the database is authoritative if a JSON export fails. The worker_timeout_seconds setting defaults to 30 seconds per blocked pipe send, receive or exit. A stall cancels that attempt and uses the same full replay recovery. There is no checkpoint resume.
+
+Inventory, vendor, timestamp, maintenance and KPI checks reject malformed inputs. The inputs table stores SHA-256 digests of the three files. KPI bytes are hashed during the streaming read. change.json records the late file digest separately. The /api/change route hides a revision if its source snapshot has been replaced. The handover labels the baseline and revised totals separately.
 
 
 ## How it works
@@ -95,10 +97,10 @@ Three runs per setting on 277,797 input rows, including process startup, databas
 
 | Workers | Median seconds | Rows/s | Sampled peak RSS MiB |
 |---|---:|---:|---:|
-| 1 | 7.257 | 38,279 | 89.1 |
-| 4 | 5.715 | 48,605 | 161.3 |
+| 1 | 7.826 | 35,495 | 95.0 |
+| 4 | 5.233 | 53,088 | 175.9 |
 
-The same-session four-worker baseline at a1dd223 took 8.166 seconds (34,017 rows/s).
+These timings cover the original feed including validation, hashing and replay creation. The change command is separate. Benchmark summaries persist in output/history.db and appear under Pipeline and recovery history. Each entry includes sampled CPU seconds, core equivalents (CPU seconds divided by elapsed time), peak RSS and the feed fingerprint. Short-lived tasks can fall between samples. All input hashes and the complete analytical report must match across repetitions.
 
 ## Earlier measurements through A5 without database writes
 

@@ -7,6 +7,7 @@ from pathlib import Path
 class Rules:
     workers: int = 4
     batch_size: int = 2048
+    worker_timeout_seconds: int = 30
     max_retries: int = 1
     lateness_minutes: int = 120
     incident_min_intervals: int = 2

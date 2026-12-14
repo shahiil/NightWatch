@@ -1,5 +1,7 @@
 """One reader routes each site to a dedicated process via bounded OS pipes."""
 import csv
+from concurrent.futures import ThreadPoolExecutor
+from validation import hashed_csv, validate
 from pipeline import interval
 from itertools import chain
 from multiprocessing import get_context
@@ -14,7 +16,7 @@ def receive_batches(batches):
             values = record.split(",") if isinstance(record, str) else record
             if len(values) != len(FIELDS):
                 raise ValueError(f"Expected {len(FIELDS)} KPI fields, got {len(values)}")
-            yield dict(zip(FIELDS, values))
+            yield validate(dict(zip(FIELDS, values)))
 
 
 def routed_records(stream, header):
@@ -54,7 +56,7 @@ def worker(pipe, analyse, cells, index):
             pipe.send((result, None))
 
 
-def dispatch(path, cells, workers, batch_size, analyse):
+def dispatch(path, cells, workers, batch_size, analyse, timeout=30):
     if workers < 1 or batch_size < 1:
         raise ValueError("Workers and batch size must be positive")
     sites = sorted({c["site_id"] for c in cells.values()})
@@ -64,6 +66,18 @@ def dispatch(path, cells, workers, batch_size, analyse):
     # Spawn prevents children inheriting unrelated pipe ends on Unix.
     ctx = get_context("spawn")
     pipes, processes = [], []
+    # Sends can block on a full pipe if a worker freezes before reading.
+    # One helper thread lets the supervisor enforce a deadline in either direction.
+    io = ThreadPoolExecutor(max_workers=1)
+    def exchange(index, method, *args):
+        task = io.submit(method, *args)
+        try:
+            return task.result(timeout=timeout)
+        except TimeoutError as exc:
+            raise TimeoutError(f"Worker {index+1} stalled during {method.__name__} for {timeout}s") from exc
+        except (EOFError, ConnectionError) as exc:
+            raise ChildProcessError(f"Worker {index+1} disconnected during {method.__name__}") from exc
+
     count = late = 0
     latest = None
     try:
@@ -75,7 +89,7 @@ def dispatch(path, cells, workers, batch_size, analyse):
                 process.start()
             processes.append(process)
 
-        with path.open(encoding="utf-8-sig", newline="") as stream:
+        with hashed_csv(path) as (stream, digest):
             reader = csv.reader(stream)
             header = next(reader, [])
             if sorted(header) != sorted(FIELDS):
@@ -86,32 +100,41 @@ def dispatch(path, cells, workers, batch_size, analyse):
                     latest = timestamp
                 elif timestamp < latest:
                     late += 1
+                if cell not in routes:
+                    raise ValueError(f"Unknown cell {cell!r} in {path.name} record {count+1}")
                 i = routes[cell]
                 batch = batches[i]
                 batch.append(values)
                 count += 1
                 if len(batch) == batch_size:
-                    pipes[i].send(batch)
+                    exchange(i, pipes[i].send, batch)
                     batch.clear()
-        for pipe, batch in zip(pipes, batches):
+        for i, (pipe, batch) in enumerate(zip(pipes, batches)):
             if batch:
-                pipe.send(batch)
-            pipe.send(None)
+                exchange(i, pipe.send, batch)
+            exchange(i, pipe.send, None)
         results = []
-        for pipe in pipes:
-            result, error = pipe.recv()
+        for i, pipe in enumerate(pipes):
+            result, error = exchange(i, pipe.recv)
             if error:
-                raise RuntimeError(error)
+                raise RuntimeError(f"Worker {i+1} failed\n{error}")
             results.append(result)
         for process in processes:
-            process.join()
+            process.join(timeout)
+            if process.is_alive():
+                raise TimeoutError(f"Worker {process.pid} did not exit within {timeout}s")
             if process.exitcode:
                 raise ChildProcessError(f"Worker exited with code {process.exitcode}")
-        return count, results, late
+        return count, results, late, digest.hexdigest()
     finally:
-        for pipe in pipes:
-            pipe.close()
+        # Closing the child endpoints unblocks outstanding I/O on the helper.
         for process in processes:
             if process.is_alive():
                 process.terminate()
-            process.join()
+            process.join(2)
+            if process.is_alive():
+                process.kill()
+                process.join()
+        io.shutdown(wait=True)
+        for pipe in pipes:
+            pipe.close()
