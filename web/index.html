@@ -1,57 +1,801 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NightWatch · Operations preview</title>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NightWatch — Network Operations Intelligence Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
-*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:20px;font:15px/1.55 system-ui;color:#e3edf8;background:#0d1520}
-h1,h2,h3,p{margin:6px 0 12px}h2{font-size:19px}small,label,summary{color:#b4c7da}a{color:#64d9ef}
-section,details{margin:14px 0;padding:16px;background:#132133;border:1px solid #314257;border-radius:8px}
-button,input,select{font:inherit;background:#1b3248;color:inherit;border:1px solid #45617c;border-radius:5px;padding:5px 10px;max-width:100%}
-button,select,summary{cursor:pointer}button:hover{border-color:#66d9ef}input[type=number]{width:100px}
-.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}input[type=range]{flex:1;min-width:125px}
-canvas{width:100%;display:block}#map{cursor:crosshair}#scroll{max-height:310px;overflow:auto}#clock{font-variant-numeric:tabular-nums}
-pre{white-space:pre-wrap;max-height:320px;overflow:auto}#notice{color:#ffbc71}strong{color:#64d9ef}
+:root{
+  color-scheme: dark;
+  --bg:#060A10;
+  --bg-deep:#080D15;
+  --panel:#0D1520;
+  --panel-2:#101B29;
+  --elevated:#142233;
+  --border:#1F3145;
+  --border-glow:rgba(53,213,232,.35);
+  --border-soft:rgba(36,56,78,.58);
+  --cyan:#35D5E8;
+  --blue:#60A5FA;
+  --healthy:#34D399;
+  --outage:#F87171;
+  --sleep:#FBBF24;
+  --planned:#A78BFA;
+  --missing:#64748B;
+  --retired:#334155;
+  --text:#E8EFF7;
+  --muted:#879BB2;
+  --dim:#5A7088;
+  --font-brand:"Space Grotesk",system-ui,sans-serif;
+  --font-ui:"Inter",system-ui,-apple-system,sans-serif;
+  --font-num:"IBM Plex Mono",ui-monospace,monospace;
+  --font-id:"JetBrains Mono",ui-monospace,monospace;
+}
+
+*{
+  box-sizing:border-box;
+  scrollbar-width:thin;
+  scrollbar-color:#23384F #080E16;
+}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:#080E16;border-radius:3px}
+::-webkit-scrollbar-thumb{background:#23384F;border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:rgba(53,213,232,.6)}
+::-webkit-scrollbar-corner{background:#080E16}
+
+html,body{
+  height:100%;
+  margin:0;
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(ellipse 65% 45% at 12% 0%, rgba(28,78,128,.16), transparent 65%),
+    radial-gradient(ellipse 55% 40% at 88% 4%, rgba(53,213,232,.09), transparent 60%),
+    linear-gradient(180deg, #060A10 0%, #070C14 100%);
+  background-attachment:fixed;
+  color:var(--text);
+  font:13px/1.45 var(--font-ui);
+  -webkit-font-smoothing:antialiased;
+}
+
+a{color:var(--cyan);text-decoration:none}
+a:hover{text-decoration:underline}
+
+button,input,select{
+  font:inherit;
+  color:var(--text);
+  background:var(--elevated);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:5px 10px;
+  outline:none;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+}
+button{cursor:pointer;font-weight:500}
+button:hover,select:hover{border-color:rgba(53,213,232,.55)}
+button.primary{
+  background:linear-gradient(180deg, rgba(53,213,232,.2), rgba(53,213,232,.1));
+  border-color:rgba(53,213,232,.6);
+  color:var(--cyan);
+}
+button.primary:hover{background:rgba(53,213,232,.25);box-shadow:0 0 12px rgba(53,213,232,.18)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(53,213,232,.12)}
+
+.mono{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.id{font-family:var(--font-id);font-variant-numeric:tabular-nums}
+
+/* Top Command Header */
+.topbar{
+  position:sticky;
+  top:0;
+  z-index:45;
+  background:rgba(6,10,16,.9);
+  backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--border-soft);
+}
+.header-row{
+  max-width:1760px;
+  margin:0 auto;
+  padding:8px 16px;
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+.brand-wrap{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.brand-title{
+  font:700 15px/1.1 var(--font-brand);
+  letter-spacing:.06em;
+  color:var(--text);
+}
+.brand-sub{
+  font:500 10.5px/1.1 var(--font-num);
+  letter-spacing:.08em;
+  color:var(--cyan);
+  opacity:.85;
+  margin-top:2px;
+}
+.search-wrap{position:relative;flex:1;max-width:440px;margin-left:8px}
+.search-wrap input{
+  width:100%;
+  padding:5px 46px 5px 28px;
+  font-size:12px;
+  background:rgba(13,21,32,.9);
+  border-color:var(--border-soft);
+}
+.search-icon{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:12px;pointer-events:none}
+.search-kbd{
+  position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  font:500 10px/1 var(--font-num);color:var(--dim);
+  border:1px solid var(--border-soft);border-radius:4px;padding:2px 5px;pointer-events:none;
+}
+.search-results{
+  position:absolute;top:calc(100% + 5px);left:0;right:0;
+  background:#0E1826;border:1px solid var(--border);border-radius:8px;
+  box-shadow:0 16px 36px rgba(0,0,0,.65);max-height:320px;overflow:auto;z-index:70;display:none;
+}
+.search-results.open{display:block}
+.search-item{
+  display:flex;justify-content:space-between;align-items:center;width:100%;
+  text-align:left;background:transparent;border:0;border-bottom:1px solid var(--border-soft);
+  border-radius:0;padding:7px 11px;font-size:12px;
+}
+.search-item:hover{background:rgba(53,213,232,.1)}
+.search-item:last-child{border-bottom:0}
+
+.header-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:2px;gap:2px}
+.seg button{border:0;background:transparent;padding:3px 9px;font-size:11.5px;color:var(--muted);border-radius:4px}
+.seg button.active{background:var(--elevated);color:var(--cyan);box-shadow:inset 0 0 0 1px rgba(53,213,232,.3)}
+
+.status-pill{
+  display:inline-flex;align-items:center;gap:7px;font-size:11.5px;
+  color:var(--text);padding:4px 10px;
+  background:rgba(13,21,32,.9);border:1px solid var(--border-soft);
+  border-radius:6px;white-space:nowrap;font-family:var(--font-num);
+}
+.status-pill .dot{
+  width:7px;height:7px;border-radius:50%;
+  background:var(--healthy);box-shadow:0 0 8px rgba(52,211,153,.8);
+}
+.status-pill.error .dot{background:var(--outage);box-shadow:0 0 8px rgba(248,113,113,.8)}
+
+/* 8-Deck Operational Selector */
+.deck-bar{
+  max-width:1760px;
+  margin:0 auto;
+  padding:4px 16px 8px;
+  display:grid;
+  grid-template-columns:repeat(8,minmax(0,1fr));
+  gap:6px;
+}
+.nav-tab{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  justify-content:center;
+  gap:2px;
+  padding:6px 9px;
+  border-radius:6px;
+  background:linear-gradient(180deg, rgba(16,25,38,.78), rgba(11,18,28,.9));
+  border:1px solid var(--border-soft);
+  color:var(--muted);
+  text-align:left;
+  min-width:0;
+  position:relative;
+  overflow:hidden;
+}
+.nav-tab:hover{
+  color:var(--text);
+  border-color:rgba(53,213,232,.45);
+  background:linear-gradient(180deg, rgba(22,35,52,.9), rgba(13,21,32,.95));
+}
+.nav-tab-top{
+  display:flex;align-items:center;gap:5px;width:100%;
+  font:600 10.5px/1.15 var(--font-brand);letter-spacing:.04em;text-transform:uppercase;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.nav-num{color:var(--cyan);font-family:var(--font-id);font-size:10.5px}
+.nav-sub{
+  font:500 10px/1.15 var(--font-num);color:var(--dim);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;
+}
+.nav-tab.active{
+  color:var(--text);
+  border-color:var(--cyan);
+  background:linear-gradient(180deg, rgba(53,213,232,.18), rgba(14,25,38,.96));
+  box-shadow:0 0 14px rgba(53,213,232,.14), inset 0 1px 0 rgba(53,213,232,.45);
+}
+.nav-tab.active .nav-sub{color:var(--cyan)}
+.nav-tab[data-view="incidents"].active{
+  border-color:var(--outage);
+  background:linear-gradient(180deg, rgba(248,113,113,.16), rgba(18,20,30,.96));
+  box-shadow:0 0 14px rgba(248,113,113,.16), inset 0 1px 0 rgba(248,113,113,.45);
+}
+.nav-tab[data-view="incidents"].active .nav-num,
+.nav-tab[data-view="incidents"].active .nav-sub{color:var(--outage)}
+.nav-tab[data-view="sleeping"].active{
+  border-color:var(--sleep);
+  background:linear-gradient(180deg, rgba(251,191,36,.15), rgba(18,22,30,.96));
+  box-shadow:0 0 14px rgba(251,191,36,.15), inset 0 1px 0 rgba(251,191,36,.45);
+}
+.nav-tab[data-view="sleeping"].active .nav-num,
+.nav-tab[data-view="sleeping"].active .nav-sub{color:var(--sleep)}
+.nav-tab[data-view="pipeline"].active{
+  border-color:var(--healthy);
+  background:linear-gradient(180deg, rgba(52,211,153,.15), rgba(12,24,30,.96));
+  box-shadow:0 0 14px rgba(52,211,153,.15), inset 0 1px 0 rgba(52,211,153,.45);
+}
+.nav-tab[data-view="pipeline"].active .nav-num,
+.nav-tab[data-view="pipeline"].active .nav-sub{color:var(--healthy)}
+
+/* Slim Replay Bar */
+.replay-bar{
+  background:rgba(10,17,27,.86);
+  border-bottom:1px solid var(--border-soft);
+  padding:5px 16px;
+}
+.replay-inner{
+  max-width:1760px;margin:0 auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+}
+.replay-inner button{padding:3px 10px;font-size:11.5px}
+.replay-inner select{padding:3px 7px;font-size:11.5px}
+.replay-inner input[type=range]{
+  flex:1;min-width:180px;padding:0;border:0;background:transparent;accent-color:var(--cyan);cursor:pointer;height:16px;
+}
+.replay-clock{font-family:var(--font-num);font-size:12px;color:var(--cyan);min-width:128px;font-weight:500}
+.replay-meta{font-family:var(--font-num);font-size:11.5px;color:var(--muted);display:flex;gap:12px;align-items:center}
+
+/* Main Workspace */
+.main{max-width:1760px;margin:0 auto;padding:10px 16px 20px}
+.notice{
+  padding:10px 14px;border-radius:8px;background:rgba(248,113,113,.1);
+  border:1px solid rgba(248,113,113,.4);color:var(--outage);margin-bottom:10px;font-size:12.5px;
+}
+.notice[hidden]{display:none}
+.view{display:none}
+.view.active{display:block}
+
+/* Grids & Glass NOC Cards */
+.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.kpi{
+  background:linear-gradient(180deg, rgba(16,25,38,.92), rgba(10,17,27,.95));
+  border:1px solid var(--border-soft);
+  border-top:2px solid rgba(53,213,232,.45);
+  border-radius:7px;
+  padding:8px 11px;
+  box-shadow:0 6px 18px rgba(0,0,0,.28);
+}
+.kpi.kpi-warn{border-top-color:rgba(248,113,113,.65)}
+.kpi.kpi-amber{border-top-color:rgba(251,191,36,.65)}
+.kpi.kpi-green{border-top-color:rgba(52,211,153,.65)}
+.kpi-label{
+  font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;
+  color:var(--muted);margin-bottom:2px;display:flex;justify-content:space-between;align-items:center;
+}
+.kpi-val{font-family:var(--font-num);font-size:18px;font-weight:600;color:var(--text);line-height:1.2}
+.kpi-sub{font-size:11px;color:var(--dim);margin-top:2px;font-family:var(--font-num);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.grid-ov{display:grid;grid-template-columns:minmax(430px, 0.96fr) 1.44fr;gap:10px;align-items:stretch}
+.grid-2{display:grid;grid-template-columns:1.05fr 1.35fr;gap:10px}
+.grid-2-eq{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid-3{display:grid;grid-template-columns:285px 1fr 315px;gap:10px}
+.grid-inc{display:grid;grid-template-columns:300px 1fr 310px;gap:10px}
+.grid-hm{display:grid;grid-template-columns:1fr 320px;gap:10px}
+.stack{display:flex;flex-direction:column;gap:10px;min-width:0}
+
+.card{
+  background:linear-gradient(180deg, rgba(14,23,35,.92), rgba(9,15,24,.96));
+  border:1px solid var(--border-soft);
+  border-radius:8px;
+  padding:11px 13px;
+  box-shadow:inset 0 1px 0 rgba(130,195,255,.05), 0 8px 24px rgba(0,0,0,.35);
+  min-width:0;
+}
+.card-head{
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid rgba(36,56,78,.35);
+}
+.card-title{
+  font:600 11.5px/1.2 var(--font-brand);letter-spacing:.06em;text-transform:uppercase;
+  color:var(--text);margin:0;
+}
+.card-sub{font-size:11px;color:var(--muted)}
+
+.tag{
+  display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:4px;
+  font-size:10.5px;font-weight:600;font-family:var(--font-num);letter-spacing:.02em;
+}
+.tag-h{background:rgba(52,211,153,.13);color:var(--healthy);border:1px solid rgba(52,211,153,.28)}
+.tag-d{background:rgba(248,113,113,.13);color:var(--outage);border:1px solid rgba(248,113,113,.3)}
+.tag-s{background:rgba(251,191,36,.13);color:var(--sleep);border:1px solid rgba(251,191,36,.3)}
+.tag-p{background:rgba(167,139,250,.13);color:var(--planned);border:1px solid rgba(167,139,250,.3)}
+.tag-c{background:rgba(53,213,232,.13);color:var(--cyan);border:1px solid rgba(53,213,232,.3)}
+.tag-m{background:rgba(100,116,139,.16);color:var(--muted);border:1px solid rgba(100,116,139,.25)}
+
+.list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;padding-right:2px}
+.list-item{
+  text-align:left;background:rgba(17,28,42,.85);border:1px solid var(--border-soft);
+  border-radius:6px;padding:7px 10px;width:100%;transition:border-color .15s,box-shadow .15s,background .15s;
+}
+.list-item:hover{border-color:rgba(53,213,232,.48);background:rgba(22,36,54,.95)}
+.list-item.selected{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(53,213,232,.25), inset 0 0 14px rgba(53,213,232,.07)}
+.list-item.crit{border-left:3px solid var(--outage)}
+.list-item.plan{border-left:3px solid var(--planned)}
+.list-item.warn{border-left:3px solid var(--sleep)}
+.row-between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row-wrap{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+/* Topology */
+.topo-wrap{
+  position:relative;height:335px;
+  background:radial-gradient(circle at 18% 50%, rgba(53,213,232,.06), transparent 55%), #070D15;
+  border:1px solid var(--border-soft);border-radius:6px;overflow:hidden;
+}
+.topo-wrap svg{width:100%;height:100%;display:block}
+.topo-detail{
+  margin-top:8px;padding:8px 10px;background:rgba(17,28,42,.8);
+  border:1px solid var(--border-soft);border-radius:6px;font-size:11.5px;
+}
+
+/* Health Matrix */
+.matrix-toolbar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:8px}
+.matrix-scroll{
+  position:relative;
+  height:clamp(460px, calc(100vh - 255px), 780px);
+  overflow:auto;background:#070D15;border:1px solid var(--border-soft);border-radius:6px;cursor:grab;
+}
+.matrix-scroll.dragging{cursor:grabbing}
+.matrix-tooltip{
+  position:fixed;pointer-events:none;z-index:80;
+  background:rgba(10,17,27,.96);border:1px solid var(--cyan);border-radius:6px;
+  padding:8px 10px;font-size:11.5px;box-shadow:0 10px 28px rgba(0,0,0,.65);display:none;max-width:290px;
+}
+.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.legend-dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}
+
+/* Charts & Tables */
+canvas.chart{width:100%;display:block;border-radius:5px}
+table.tbl{width:100%;border-collapse:collapse;font-size:11.5px}
+table.tbl th,table.tbl td{text-align:left;padding:5px 7px;border-bottom:1px solid rgba(36,56,78,.35)}
+table.tbl th{color:var(--dim);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.05em}
+table.tbl tr:hover td{background:rgba(22,36,54,.5)}
+.bar-track{height:5px;background:rgba(20,34,51,.9);border-radius:3px;overflow:hidden;margin-top:3px}
+.bar-fill{height:100%;border-radius:3px;box-shadow:0 0 8px rgba(53,213,232,.35)}
+
+/* Checklist & Stat tiles */
+.check-row{
+  display:flex;justify-content:space-between;align-items:center;gap:8px;
+  padding:6px 9px;background:rgba(17,28,42,.82);border:1px solid rgba(36,56,78,.42);
+  border-radius:6px;font-size:11.5px;
+}
+.stat-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+.stat-tile{
+  background:rgba(17,28,42,.8);border:1px solid var(--border-soft);border-radius:6px;padding:7px 9px;
+}
+.stat-tile-lbl{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--dim)}
+.stat-tile-val{font:600 13.5px/1.25 var(--font-num);color:var(--text);margin-top:2px}
+
+/* Suspect sparkline cards */
+.sleep-ov-card{
+  display:grid;grid-template-columns:1fr 112px;gap:8px;align-items:center;
+  text-align:left;background:rgba(17,28,42,.85);border:1px solid var(--border-soft);
+  border-left:3px solid var(--sleep);border-radius:6px;padding:7px 9px;width:100%;
+}
+.sleep-ov-card:hover{border-color:rgba(251,191,36,.6);background:rgba(24,37,54,.95)}
+
+/* Pipeline flow nodes */
+.flow-node{
+  background:rgba(15,26,40,.9);border:1px solid rgba(53,213,232,.32);border-radius:6px;
+  padding:7px 10px;text-align:center;font-size:11.5px;
+}
+.flow-arrow{text-align:center;color:var(--cyan);font-size:12px;line-height:1;opacity:.8}
+
+/* Responsive */
+@media (max-width:1320px){
+  .deck-bar{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media (max-width:1120px){
+  .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .grid-ov,.grid-2,.grid-3,.grid-inc,.grid-hm,.grid-2-eq{grid-template-columns:1fr}
+}
+@media (max-width:680px){
+  .deck-bar{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kpi-grid,.stat-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
-<header class="row"><h1>NightWatch <small>· Operations preview</small></h1><a href="/api/handover">Markdown ↓</a></header>
-<p id="notice" role="alert">Loading the latest snapshot…</p>
-<div id="body" hidden>
-<div class="row">
-<label>Display time <select id="zone"><option>UTC</option><option>IST</option></select></label>
-<input id="global" type="search" aria-label="Global search" placeholder="Cell, site, INC-001, ticket">
-<div id="matches" class="row"></div></div>
-<nav class="row" id="downloads">Exports (UTC)</nav>
-<p id="summary"></p>
-<details id="revision" hidden open><summary>Collector revision · A6 and A7</summary>
-<p id="revised"></p><pre id="changes"></pre><small>Replay and rule simulation use the original feed.</small></details>
-<details open><summary>Traffic and network health · Original feed</summary>
-<p id="daily"></p><p id="peak"></p><canvas id="hours" width="1100" height="96" aria-label="48 hourly traffic volumes"></canvas>
-<select id="hour" aria-label="Jump to hour"></select><p id="health"></p></details>
-<section id="network"><h2>Network replay</h2>
-<div class="row"><button id="play">Play</button><select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="5">5×</option><option value="10">10×</option><option value="50">50×</option></select>
-<input id="seek" type="range" min="0" aria-label="Replay interval"><strong id="clock"></strong></div>
-<p id="frame"></p><canvas id="traffic" width="1100" height="82" aria-label="Traffic per interval"></canvas>
-<p id="active"></p>
-<div class="row"><input id="filter" placeholder="Find a cell or site" aria-label="Find a cell or site"><small id="legend"></small></div>
-<p id="hover">Select a square to inspect a cell.</p><div id="scroll"><canvas id="map" aria-label="Network health by cell and time"></canvas></div></section>
-<section id="explorer"><h2>Incident explorer</h2><select id="incident" aria-label="Select an incident"></select><p id="incidentInfo"></p><pre id="proof"></pre><div id="affected" class="row"></div></section>
-<section id="investigate"><h2>Cell investigation · sleeping suspects</h2><div class="row" id="suspects"></div>
-<h3 id="cell"></h3><small id="criteria"></small><div id="evidence"></div>
-<p>Downlink traffic · <span style="color:#60d9ef">Day 1</span> / <span style="color:#ffc165">Day 2</span> · <span id="axis"></span></p>
-<canvas id="compare" width="1100" height="140"></canvas><pre id="peers"></pre></section>
-<section><h2>Rule simulator</h2><form id="sim" class="row">
-<label>Down intervals <input name="incident_min_intervals" required type="number" min="1" max="576"></label>
-<label>Sleeping intervals <input name="sleep_min_intervals" required type="number" min="1" max="288"></label>
-<label>Prior MB / slot <input name="baseline" required type="number" step="0.000001" min="0.000001"></label>
-<label>Traffic rule <select name="traffic_rule">
-<option value="official">Official counter rule</option>
-<option value="skip_resets">Exclude reset intervals</option>
-<option value="skip_gaps">Exclude first reading after a gap</option>
-</select></label>
-<button>Compare with baseline</button></form><pre id="delta"></pre></section>
-<details><summary>Counter reset investigation</summary>
-<select id="reset" aria-label="Counter reset"></select> <button id="jump">Open in replay</button><pre id="counter"></pre></details>
-<details><summary>Dataset consistency</summary><pre id="checks"></pre></details>
-<details><summary>Data quality</summary><pre id="quality"></pre></details>
-<details><summary>Traffic by vendor, cluster and site</summary><pre id="breakdown"></pre></details>
-<details><summary>Pipeline and recovery history</summary><button id="refresh">Refresh history</button><pre id="history"></pre></details>
-</div><script src="/console.js"></script></html>
+</head>
+<body>
+<header class="topbar">
+  <div class="header-row">
+    <div class="brand-wrap">
+      <svg width="26" height="26" viewBox="0 0 28 28" aria-hidden="true">
+        <circle cx="14" cy="14" r="12" fill="rgba(53,213,232,.08)" stroke="rgba(53,213,232,.4)" stroke-width="1"/>
+        <path d="M14 5 L22 10 L22 18 L14 23 L6 18 L6 10 Z" fill="none" stroke="#35D5E8" stroke-width="1.2" opacity=".7"/>
+        <path d="M14 5 L14 23 M6 10 L22 18 M22 10 L6 18" stroke="#35D5E8" stroke-width="1" opacity=".45"/>
+        <circle cx="14" cy="14" r="3" fill="#35D5E8"/>
+        <circle cx="14" cy="5" r="1.8" fill="#34D399"/><circle cx="22" cy="10" r="1.8" fill="#35D5E8"/>
+        <circle cx="22" cy="18" r="1.8" fill="#FBBF24"/><circle cx="14" cy="23" r="1.8" fill="#34D399"/>
+        <circle cx="6" cy="18" r="1.8" fill="#F87171"/><circle cx="6" cy="10" r="1.8" fill="#35D5E8"/>
+      </svg>
+      <div>
+        <div class="brand-title">NIGHTWATCH</div>
+        <div class="brand-sub">// NETWORK OPERATIONS INTELLIGENCE CONSOLE</div>
+      </div>
+    </div>
+    <div class="search-wrap">
+      <span class="search-icon">⌕</span>
+      <input id="globalSearch" type="search" placeholder="Search cell, site, cluster, INC-001, maintenance ticket…" aria-label="Global search">
+      <span class="search-kbd">/</span>
+      <div id="searchResults" class="search-results"></div>
+    </div>
+    <div class="header-right">
+      <div class="seg" role="group" aria-label="Timezone">
+        <button id="tzUtc" class="active" type="button">UTC</button>
+        <button id="tzIst" type="button">IST</button>
+      </div>
+      <div id="statusPill" class="status-pill"><span class="dot"></span><span id="statusText">Loading…</span></div>
+    </div>
+  </div>
+
+  <nav class="deck-bar" aria-label="Operational deck selector">
+    <button class="nav-tab active" data-view="overview">
+      <span class="nav-tab-top"><span class="nav-num">01 //</span>Overview</span>
+      <span id="subOverview" class="nav-sub">Loading…</span>
+    </button>
+    <button class="nav-tab" data-view="matrix">
+      <span class="nav-tab-top"><span class="nav-num">02 //</span>Cell Health Matrix</span>
+      <span id="subMatrix" class="nav-sub">480 nodes</span>
+    </button>
+    <button class="nav-tab" data-view="incidents">
+      <span class="nav-tab-top"><span class="nav-num">03 //</span>Incident Merging</span>
+      <span id="subInc" class="nav-sub">— active</span>
+    </button>
+    <button class="nav-tab" data-view="sleeping">
+      <span class="nav-tab-top"><span class="nav-num">04 //</span>Sleeping Baseline</span>
+      <span id="subSleep" class="nav-sub">— suspects</span>
+    </button>
+    <button class="nav-tab" data-view="traffic">
+      <span class="nav-tab-top"><span class="nav-num">05 //</span>Traffic Analytics</span>
+      <span id="subTraffic" class="nav-sub">— GB</span>
+    </button>
+    <button class="nav-tab" data-view="quality">
+      <span class="nav-tab-top"><span class="nav-num">06 //</span>Dictionary &amp; DQ</span>
+      <span id="subQuality" class="nav-sub">Vendor PRB audit</span>
+    </button>
+    <button class="nav-tab" data-view="pipeline">
+      <span class="nav-tab-top"><span class="nav-num">07 //</span>Pipeline</span>
+      <span id="subPipeline" class="nav-sub">Workers &amp; Rules</span>
+    </button>
+    <button class="nav-tab" data-view="handover">
+      <span class="nav-tab-top"><span class="nav-num">08 //</span>Shift Handover</span>
+      <span id="subHandover" class="nav-sub">A1–A7 verified</span>
+    </button>
+  </nav>
+</header>
+
+<div id="replayBar" class="replay-bar">
+  <div class="replay-inner">
+    <button id="playBtn" class="primary" type="button">Play</button>
+    <select id="speedSel" aria-label="Playback speed">
+      <option value="1">1×</option><option value="5">5×</option><option value="10" selected>10×</option><option value="50">50×</option>
+    </select>
+    <input id="seekSlider" type="range" min="0" max="575" value="0" aria-label="Replay slot">
+    <span id="replayClock" class="replay-clock">—</span>
+    <div class="replay-meta">
+      <span id="replayTraffic">—</span>
+      <span id="replayObs">—</span>
+      <span id="replayActiveInc">—</span>
+    </div>
+  </div>
+</div>
+
+<main class="main">
+  <div id="notice" class="notice" hidden></div>
+
+  <!-- 01 OVERVIEW -->
+  <section id="view-overview" class="view active">
+    <div id="overviewKpis" class="kpi-grid"></div>
+    <div class="grid-ov">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h2 class="card-title">Real-Time Telecom Inventory &amp; Topology</h2><div class="card-sub">Interactive Network → Cluster → Site graph · click cluster to fan out sites</div></div>
+            <div class="row-wrap">
+              <button id="topoCollapseBtn" type="button" style="padding:3px 8px;font-size:11px">All Clusters</button>
+            </div>
+          </div>
+          <div class="topo-wrap"><svg id="topoSvg" aria-label="Network topology"></svg></div>
+          <div id="topoDetail" class="topo-detail">Click a cluster node to inspect its 20 sites and live slot telemetry.</div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Active &amp; Longest Outages</h2>
+            <span id="ovSupervisorFeed" class="card-sub mono"></span>
+          </div>
+          <div id="overviewIncList" class="list" style="max-height:190px"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h2 class="card-title">48-Hour Spatial Telecom Analytics Deck</h2><div class="card-sub" id="chronoSub">Chronological incident strip + 5-minute downlink volume (GB)</div></div>
+            <span id="chronoHover" class="mono" style="font-size:11px;color:var(--cyan)">Click chart to scrub replay</span>
+          </div>
+          <canvas id="chronoIncCanvas" class="chart" width="900" height="44"></canvas>
+          <canvas id="chronoCanvas" class="chart" width="900" height="235"></canvas>
+        </div>
+        <div class="grid-2-eq">
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Sleeping-Cell Comparator (A5)</h2><span class="card-sub">Day 1 vs Day 2</span></div>
+            <div id="overviewSleepList" class="stack" style="gap:6px"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2 class="card-title">Verified Output (A1–A7)</h2><span class="tag tag-h" id="ovRevisionTag">Baseline</span></div>
+            <div id="overviewAnswers"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 CELL HEALTH MATRIX -->
+  <section id="view-matrix" class="view">
+    <div class="card">
+      <div class="matrix-toolbar">
+        <input id="matrixFilter" type="search" placeholder="Filter cluster, site, or cell…" style="min-width:210px">
+        <button id="hmExpandAll" type="button">Expand all</button>
+        <button id="hmCollapseSites" type="button">Group by site</button>
+        <button id="hmZoomIn" type="button">Zoom +</button>
+        <button id="hmZoomOut" type="button">Zoom −</button>
+        <button id="hmZoomReset" type="button">Reset view</button>
+        <div id="matrixLegend" class="legend" style="margin-left:auto"></div>
+      </div>
+      <div class="grid-hm">
+        <div id="matrixScroll" class="matrix-scroll">
+          <canvas id="matrixCanvas"></canvas>
+        </div>
+        <div class="card" style="background:rgba(14,22,34,.95);margin:0">
+          <div class="card-head"><h2 class="card-title" id="hmInspectorTitle">Cell Inspector &amp; Merge Logic</h2></div>
+          <div id="hmInspectorBody" style="font-size:12px;color:var(--muted)">
+            Ctrl+Wheel to zoom time, drag horizontally to pan, or click any cell row/slot to inspect its 48h health breakdown and site-level merge proof.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 INCIDENT MERGING ENGINE -->
+  <section id="view-incidents" class="view">
+    <div class="grid-inc">
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Incident Queue</h2><span id="incCountLabel" class="card-sub"></span></div>
+        <div class="row-wrap" style="margin-bottom:8px">
+          <select id="incFilterType" style="flex:1">
+            <option value="all">All incidents</option>
+            <option value="unplanned">Unplanned (A3)</option>
+            <option value="planned">Planned (maintenance)</option>
+          </select>
+          <select id="incFilterCluster" style="width:108px">
+            <option value="all">All clusters</option>
+          </select>
+        </div>
+        <div id="incList" class="list" style="max-height:calc(100vh - 265px)"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2 class="card-title" id="incDetailTitle">Chronological Overlap Reconstruction</h2><div id="incDetailSub" class="card-sub">Select an incident to animate cell-to-site merging</div></div>
+          <div class="row-wrap">
+            <button id="incAnimateBtn" class="primary" type="button">Animate Merge</button>
+            <button id="incJumpReplayBtn" type="button">Show in Health Map</button>
+          </div>
+        </div>
+        <canvas id="incCanvas" class="chart" width="800" height="310" style="background:#070D15;border:1px solid var(--border-soft)"></canvas>
+        <div id="incStatTiles" class="stat-4"></div>
+        <div id="incSpanSummary" style="margin-top:9px"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Maintenance &amp; Rule Proof</h2></div>
+        <div id="incProofBody" style="font-size:12px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 SLEEPING CELL BASELINE -->
+  <section id="view-sleeping" class="view">
+    <div class="grid-3">
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Suspect Cells (A5)</h2><span id="sleepCountLabel" class="card-sub"></span></div>
+        <div id="sleepList" class="list" style="max-height:calc(100vh - 220px)"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><h2 class="card-title" id="sleepCellTitle">Select a cell</h2><div id="sleepCellSub" class="card-sub"></div></div>
+          <div class="row-wrap"><span class="tag tag-c">Day 1 Baseline</span><span class="tag tag-s">Day 2 Observed</span></div>
+        </div>
+        <canvas id="sleepTrafficCanvas" class="chart" width="780" height="205" style="background:#070D15;border:1px solid var(--border-soft)"></canvas>
+        <div style="margin-top:8px">
+          <div class="card-sub" style="margin-bottom:4px">Day 2 Availability (0–300s) &amp; Connected Users</div>
+          <canvas id="sleepAvailCanvas" class="chart" width="780" height="82" style="background:#070D15;border:1px solid var(--border-soft)"></canvas>
+        </div>
+        <div style="margin-top:10px">
+          <h3 class="card-title" style="margin-bottom:6px">Same-Site Peer Comparison</h3>
+          <div id="sleepPeersWrap" style="max-height:210px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Deterministic Rule Audit</h2></div>
+        <div id="sleepEvidenceBody" class="stack" style="gap:7px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 TRAFFIC ANALYTICS -->
+  <section id="view-traffic" class="view">
+    <div id="trafficKpis" class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+    <div class="grid-3" style="grid-template-columns:320px 1fr 330px">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Top Sites by Volume</h2></div>
+          <div id="trafficTopSites"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Counter Reset Evidence</h2></div>
+          <div class="row-wrap" style="margin-bottom:8px">
+            <select id="resetSelect" style="flex:1;min-width:0"></select>
+            <button id="resetJumpBtn" type="button">Matrix</button>
+          </div>
+          <div id="resetDetail" class="topo-detail mono" style="margin-top:0"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h2 class="card-title">48-Hour Hourly Traffic &amp; Counter Resets</h2><div id="trafficPeakSub" class="card-sub"></div></div>
+            <span class="card-sub">Click bar to jump replay</span>
+          </div>
+          <canvas id="hourlyCanvas" class="chart" width="780" height="245" style="background:#070D15;border:1px solid var(--border-soft)"></canvas>
+          <div style="margin-top:10px">
+            <div class="card-sub" style="margin-bottom:5px">48-Hour Traffic Density Heat Strip (UTC 00–47h)</div>
+            <div id="trafficHeatStrip" style="display:grid;grid-template-columns:repeat(48,minmax(0,1fr));gap:2px;height:24px"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Counter Delta Rule (Rule 2)</h2></div>
+          <div id="trafficRuleFlow" class="stack" style="gap:5px"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Share by Vendor &amp; Cluster</h2></div>
+          <div id="trafficGroups"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 DICTIONARY AUDIT & DQ -->
+  <section id="view-quality" class="view">
+    <div id="qualityKpis" class="kpi-grid"></div>
+    <div class="grid-3" style="grid-template-columns:320px 1fr 320px">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Late-Arriving Watermark Buffer</h2></div>
+          <div id="watermarkDiagram"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Missing Active Slots by Cell</h2><span id="missingSummary" class="card-sub"></span></div>
+          <div id="gapsTable" style="max-height:280px;overflow:auto"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Vendor PRB Dictionary Audit (A4)</h2><span class="card-sub">Documented vs Observed</span></div>
+          <div id="vendorAuditTable"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Dataset Consistency Checks</h2></div>
+          <div id="consistencyChecks" class="stack" style="gap:6px"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Composite Key Deduplication (A1)</h2></div>
+          <div id="dedupSummary" class="stack" style="gap:6px"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">SHA-256 Fingerprints &amp; Retired</h2></div>
+          <div id="fingerprintsBody" class="mono" style="font-size:11.5px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 07 MULTIPROCESSING PIPELINE -->
+  <section id="view-pipeline" class="view">
+    <div class="grid-3" style="grid-template-columns:330px 1fr 320px">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Worker Benchmark Audit</h2><button id="refreshHistoryBtn" type="button" style="padding:3px 8px;font-size:11px">Refresh</button></div>
+          <div id="benchmarkTable"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Execution &amp; Recovery Feed</h2><span class="card-sub">history.db</span></div>
+          <div id="historyList" class="list" style="max-height:270px"></div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h2 class="card-title">Site-Based Hash Dispatcher &amp; Streaming</h2><div class="card-sub">Bounded pipe backpressure · deterministic shard isolation</div></div>
+            <span id="pipeRulesTag" class="tag tag-c"></span>
+          </div>
+          <div id="pipelineDiagram"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Rule Simulator (Non-Destructive What-If)</h2><span class="card-sub">Uses indexed candidates</span></div>
+          <form id="simForm" class="row-wrap">
+            <label style="font-size:11.5px">Down slots <input name="incident_min_intervals" type="number" min="1" max="576" required style="width:70px"></label>
+            <label style="font-size:11.5px">Sleep slots <input name="sleep_min_intervals" type="number" min="1" max="288" required style="width:70px"></label>
+            <label style="font-size:11.5px">Prior MB/slot <input name="baseline" type="number" step="0.000001" min="0.000001" required style="width:88px"></label>
+            <label style="font-size:11.5px">Traffic <select name="traffic_rule">
+              <option value="official">Official rule</option>
+              <option value="skip_resets">Exclude resets</option>
+              <option value="skip_gaps">Exclude post-gap</option>
+            </select></label>
+            <button class="primary" type="submit">Simulate</button>
+          </form>
+          <div id="simResult" class="topo-detail mono" style="margin-top:8px">Adjust parameters above and click Simulate to compare against saved snapshot.</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2 class="card-title">Supervisor &amp; Fault Tolerance</h2></div>
+        <div id="supervisorPanel" class="stack" style="gap:7px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 08 SHIFT HANDOVER -->
+  <section id="view-handover" class="view">
+    <div class="grid-2-eq" style="grid-template-columns:1.15fr 0.95fr">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Automated Shift Handover Brief</h2><a href="/api/handover">Download .md ↓</a></div>
+          <div id="handoverBrief" style="font-size:12px;white-space:pre-wrap;max-height:430px;overflow:auto;color:var(--muted);background:#070D15;padding:10px 12px;border-radius:6px;border:1px solid var(--border-soft)"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Shift Exports (UTC)</h2><button id="printHandoverBtn" type="button" style="padding:3px 9px;font-size:11px">Print Summary</button></div>
+          <div id="exportButtons" class="row-wrap"></div>
+        </div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Verified Assessment Answers (A1–A7)</h2><span class="tag tag-h">VERIFIED</span></div>
+          <div id="handoverAnswers" class="stack" style="gap:6px"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 class="card-title">Collector Backfill Revision (kpi_late.csv)</h2><span id="revBadge" class="tag tag-c"></span></div>
+          <div id="handoverRevision"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="matrixTooltip" class="matrix-tooltip"></div>
+<script src="/console.js"></script>
+</body>
+</html>

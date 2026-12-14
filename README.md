@@ -6,13 +6,19 @@ NightWatch processes a 48-hour feed and writes A1 through A5 to output/answers.j
 
 ## Run locally
 
-Use Python 3.11. Place kpi_5min.csv, cells.csv and maintenance.csv in the ignored data/ directory.
+Use Python 3.11. The sample KPI, cell inventory, maintenance, and late-feed CSVs are in data/. Replace them with your own feed as needed. These sample files are committed for the public demo; do not commit real network data unless it is approved for release.
 
     python -m pip install -r requirements.txt
     python main.py process --workers 4
     python main.py serve
 
 Open http://127.0.0.1:8000/ for the functional preview or /docs for the FastAPI endpoints. Stop the local server with Ctrl+C. Run tests with python -m unittest discover -v. Reprocess in a separate terminal and refresh the preview to load the new snapshot.
+
+## Deploy on Render
+
+The repository includes a Render Blueprint in render.yaml. In Render, choose **New → Blueprint**, connect this GitHub repository, and apply the Blueprint. It installs requirements, processes the sample dataset with one worker, and starts Uvicorn on Render's assigned public port. The sample data is committed under data/ so the build works without a separate upload.
+
+The free web service may spin down when idle and its filesystem is temporary. NightWatch rebuilds its SQLite snapshot on each start, so no persistent disk is needed for the demo; generated history and revision files do not survive restarts. Upgrade the service if it needs to stay available without cold starts.
 
 ## Investigate a shift
 

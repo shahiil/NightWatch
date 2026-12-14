@@ -1,6 +1,11 @@
 *.csv
+!data/
 data/*
 !data/.gitkeep
+!data/cells.csv
+!data/kpi_5min.csv
+!data/maintenance.csv
+!data/kpi_late.csv
 output/
 *.db
 *.sqlite*

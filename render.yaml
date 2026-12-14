@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: nightwatch
+    runtime: python
+    plan: free
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: python main.py process --workers 1 && python -m uvicorn api:create_app --factory --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
