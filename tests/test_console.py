@@ -46,6 +46,22 @@ class ConsoleTests(TestCase):
         self.assertEqual(self.client.get("/api/replay").json(), baseline)
         self.assertEqual(self.client.post("/api/simulate", json={}).status_code, 422)
 
+    def test_analytics_and_exports(self):
+        run(self.root, Rules(workers=1), self.output)
+        info = self.client.get("/api/analytics").json()
+        self.assertTrue(all(info["checks"].values()))
+        self.assertEqual(len(info["hourly"]), 48)
+        self.assertEqual(info["daily"], [2, 0])
+        self.assertEqual(info["evidence"][0]["minutes"], 10)
+        for name in ["incidents.csv", "sleeping.csv", "hourly.csv", "resets.csv",
+                     "answers.json", "analytics.json", "handover.pdf"]:
+            response = self.client.get("/api/export/" + name)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("attachment", response.headers["content-disposition"])
+            if name.endswith(".pdf"):
+                self.assertTrue(response.content.startswith(b"%PDF"))
+        self.assertEqual(self.client.get("/api/export/revised.csv").status_code, 404)
+
     def test_bad_availability_is_reported(self):
         self.feed.write_text(self.feed.read_text().replace(",300", ",301"))
         with self.assertRaisesRegex(RuntimeError, "Invalid availability"):

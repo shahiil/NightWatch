@@ -24,6 +24,16 @@ The simulator applies the same rules to candidate intervals from the stored clea
 
 The default run builds output/nightwatch.db and exports two JSON files. Use --data PATH to select another input folder.
 
+## Analytics and investigation
+
+Use the global search for a baseline incident ID (INC-001), cell, site or maintenance ticket. Search returns up to ten matches. Selecting an incident opens its original down spans, overlap with earlier coverage, merged duration and available maintenance checks. A reset shows the two actual counter readings and links to that cell and slot.
+
+Time display switches between UTC and IST while keeping the same replay instant. The two day totals and hourly buckets use UTC boundaries, so an hour can start at half past the displayed IST hour. Traffic is in decimal GB. Hours with no telemetry are unknown. A vendor or cluster mean uses nonempty PRB readings and availability uses the observed readings in that group.
+
+Coverage is the share of expected active slots with a reading. The healthy percentage is the share of observed active slots that were available and outside flagged sleeping windows. It treats a partially available cell as available under R4. This derived measure is separate from availability based on seconds. Dataset consistency checks reconcile totals, incident spans, maintenance coverage and reset deltas.
+
+The PDF handover and CSV files use UTC. The original incident list uses INC identifiers and the revised list uses REV identifiers. The exports include answers, full analytics JSON, original and revised incidents, sleeping windows, hourly totals and reset evidence. Visit /api/analytics for the cached metrics and /api/export/handover.pdf for the printable report. A revision is only shown if it belongs to the current snapshot.
+
 ## Collector backfill and three-slot incidents
 
 Place kpi_late.csv in the project root or data/. A normal default process run applies it after building the baseline. For an existing snapshot run the following command on its own.

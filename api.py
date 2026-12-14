@@ -117,6 +117,30 @@ def create_app(output=Path("output")):
                 return revision
         return None
 
+    @lru_cache(maxsize=1)
+    def metrics(generation):
+        from analytics_nw import analyse_snapshot
+        with connect(database) as db:
+            return analyse_snapshot(db)
+
+    @app.get("/api/analytics")
+    def analytics():
+        return metrics(version())
+
+    @app.get("/api/export/{name}")
+    def export_file(name: str):
+        from exports_nw import export
+        generation = version()
+        bundle = json.loads(replay_payload(generation)[0])
+        try:
+            body, mime = export(name, bundle["report"], bundle["replay"], metrics(generation), change())
+        except KeyError:
+            raise HTTPException(404, "Unknown or unavailable export")
+        if generation != version():
+            raise HTTPException(409, "Snapshot refreshed. Retry the download.")
+        return Response(body, media_type=mime, headers={
+            "Content-Disposition": f'attachment; filename="NightWatch-{name}"'})
+
     @app.get("/api/history")
     def history():
         path = output / "history.db"
