@@ -169,12 +169,13 @@ def publish(path, obj):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", nargs="?", choices=["process", "serve"], default="process")
+    parser.add_argument("command", nargs="?", choices=["process", "serve", "change"], default="process")
     parser.add_argument("--workers", type=int)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
     parser.add_argument("--output", type=Path, default=Path("output"))
+    parser.add_argument("--late", type=Path)
     args = parser.parse_args()
     if args.command == "serve":
         import uvicorn
@@ -182,7 +183,16 @@ if __name__ == "__main__":
         uvicorn.run(create_app(args.output), host="127.0.0.1", port=8000)
         sys.exit()
     start = perf_counter()
-    rules = Rules.load(args.config, workers=args.workers, batch_size=args.batch_size)
-    report = run(args.data, rules, args.output)
+    if args.command == "process":
+        rules = Rules.load(args.config, workers=args.workers, batch_size=args.batch_size)
+        report = run(args.data, rules, args.output)
+        print(f"{rules.workers} worker(s), {report['raw'] / (perf_counter()-start):,.0f} rows/s")
+    late = args.late or Path("kpi_late.csv")
+    if not args.late and not late.exists():
+        late = args.data / "kpi_late.csv"
+    if args.command == "change" or args.late or (args.data == Path("data") and late.is_file()):
+        from change import revision
+        report = revision(args.output / "nightwatch.db", late)
+        publish(args.output / "change.json", report)
+        publish(args.output / "answers.json", report["answers"])
     print(json.dumps(report["answers"], indent=2))
-    print(f"{rules.workers} worker(s), {report['raw'] / (perf_counter()-start):,.0f} rows/s")

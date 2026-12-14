@@ -81,3 +81,25 @@ class ConsoleTests(TestCase):
             result = self.client.post("/api/simulate", json=dict(incident_min_intervals=1,
                 sleep_min_intervals=1, sleep_baseline_bytes=threshold)).json()
             self.assertEqual([e["count"] for e in result["sleeping"]], counts)
+
+    def test_backfill_winners_gaps_and_threshold(self):
+        from change import revision
+        run(self.root, Rules(workers=1), self.output)
+        database = self.output / "nightwatch.db"
+        initial = database.read_bytes()
+        self.feed.unlink()  # Backfill must work without the feed.
+        late = self.root/"late.csv"
+        late.write_text(",".join(FIELDS)+"\n"
+            "9,2026-12-07T00:05:00Z,A,2,14,0,0,0,0\n"
+            "4,2026-12-07T00:05:00Z,A,90,14,0,0,0,300\n"
+            "1,2026-12-07T00:00:00Z,A,0,14,0,0,0,300\n"
+            "10,2026-12-07T00:10:00Z,A,7,14,0,0,0,0\n")
+        result = revision(database, late)
+        self.assertEqual((result["inserted"],result["replaced"],result["ignored"]), (1,1,2))
+        self.assertEqual(result["total_bytes"], 7)
+        self.assertEqual(result["answers"]["A7"], 1)
+        self.assertEqual(result, revision(database, late))
+        self.assertEqual(initial, database.read_bytes())
+        late.write_text(late.read_text().replace("7,14,0,0,0,0", "7,14,0,0,0,300"))
+        revised = revision(database, late)
+        self.assertEqual((revised["answers"]["A3"],revised["answers"]["A7"]), (1,0))

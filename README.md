@@ -24,6 +24,16 @@ The simulator applies the same rules to candidate intervals from the stored clea
 
 The default run builds output/nightwatch.db and exports two JSON files. Use --data PATH to select another input folder.
 
+## Collector backfill and three-slot incidents
+
+Place kpi_late.csv in the project root or data/. A normal default process run applies it after building the baseline. For an existing snapshot run the following command on its own.
+
+    python main.py change --late kpi_late.csv
+
+The change command reads the late file, indexed histories of touched cells and saved down candidates. It never opens kpi_5min.csv. Highest ingest_seq wins per cell and slot. The corrected cell history replaces its contribution to total traffic, including the next counter delta and resets. All cells use a three-slot minimum before site merging and maintenance classification. Reapplying the file starts from the same immutable baseline.
+
+The replay, simulator and profile.json describe A1–A5. The combined output/answers.json adds A6 and A7. See output/change.json for the revised incident list and patch counts. Use --late explicitly with custom data directories.
+
 ## Rules and comparison runs
 
 Edit config.json or pass a separate file. Command-line worker and batch-size options override JSON. Rules cover the lateness window in minutes, minimum down and sleeping durations in five-minute intervals, the minimum prior-day traffic per interval in bytes and the number of worker retries. The assessment defaults are in config.json. Keep a different output directory for experiments.
@@ -110,4 +120,4 @@ The benchmark alone requires psutil. It runs in temporary output folders and che
     python benchmark.py --workers 1 4 --repeat 3
     python benchmark.py --workers 2 4 6 8 --reference output/profile.json --extra --batch-size 512
 
-The official change request, receipt and final visual design remain pending.
+The assessment receipt and final visual design remain pending.
