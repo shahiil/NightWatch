@@ -61,6 +61,18 @@ html,body{
   -webkit-font-smoothing:antialiased;
 }
 
+.loading-screen{
+  position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;gap:10px;
+  background:var(--bg);color:var(--muted);font-size:12px;
+}
+.loading-screen[hidden]{display:none}
+.loading-spinner{
+  width:16px;height:16px;border:2px solid rgba(53,213,232,.22);border-top-color:var(--cyan);
+  border-radius:50%;animation:loading-spin .8s linear infinite;
+}
+@keyframes loading-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.loading-spinner{animation:none}}
+
 a{color:var(--cyan);text-decoration:none}
 a:hover{text-decoration:underline}
 
@@ -282,6 +294,10 @@ input:focus,select:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(53,2
 .grid-ov{display:grid;grid-template-columns:minmax(430px, 0.96fr) 1.44fr;gap:10px;align-items:stretch}
 .grid-2{display:grid;grid-template-columns:1.05fr 1.35fr;gap:10px}
 .grid-2-eq{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid-ov > .stack:last-child > .grid-2-eq{flex:1;min-height:0;align-items:stretch}
+.grid-ov > .stack:last-child > .grid-2-eq > .card{display:flex;flex-direction:column;min-height:0}
+#overviewSleepList,#overviewAnswers > .stack{display:grid;grid-auto-rows:minmax(0,1fr);flex:1;min-height:0}
+#overviewSleepList{gap:6px}
 .grid-3{display:grid;grid-template-columns:285px 1fr 315px;gap:10px}
 .grid-inc{display:grid;grid-template-columns:300px 1fr 310px;gap:10px}
 .grid-hm{display:grid;grid-template-columns:1fr 320px;gap:10px}
@@ -409,6 +425,10 @@ table.tbl tr:hover td{background:rgba(22,36,54,.5)}
 </style>
 </head>
 <body>
+<div id="loadingScreen" class="loading-screen" role="status" aria-live="polite">
+  <span class="loading-spinner" aria-hidden="true"></span>
+  <span>Loading dashboard…</span>
+</div>
 <header class="topbar">
   <div class="header-row">
     <div class="brand-wrap">
@@ -468,7 +488,6 @@ table.tbl tr:hover td{background:rgba(22,36,54,.5)}
     </button>
     <button class="nav-tab" data-view="pipeline">
       <span class="nav-tab-top"><span class="nav-num">07 //</span>Pipeline</span>
-      <span id="subPipeline" class="nav-sub">Workers &amp; Rules</span>
     </button>
     <button class="nav-tab" data-view="handover">
       <span class="nav-tab-top"><span class="nav-num">08 //</span>Shift Handover</span>

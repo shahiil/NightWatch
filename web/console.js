@@ -5,6 +5,7 @@ const COLORS = {
   D: "#F87171",
   P: "#A78BFA",
   S: "#FBBF24",
+  cyan: "#35D5E8",
   "?": "#64748B",
   R: "#334155"
 };
@@ -1080,7 +1081,7 @@ function drawTwoDayChart(canvas, day1, day2, wins) {
     ctx.setLineDash([]);
   };
   drawSeries(day1, COLORS.cyan, true);
-  drawSeries(day2, COLORS.sleep, false);
+  drawSeries(day2, COLORS.S, false);
 }
 
 function drawAvailChart(canvas, avail2, users2, wins) {
@@ -1142,7 +1143,7 @@ function renderTraffic() {
 
   m.hourly.forEach((hr, idx) => {
     const bh = ((hr.traffic_bytes || 0) / max) * (h - padT - padB);
-    ctx.fillStyle = hr === peak ? COLORS.sleep : idx < 24 ? COLORS.cyan : "#60A5FA";
+    ctx.fillStyle = hr === peak ? COLORS.S : idx < 24 ? COLORS.cyan : "#60A5FA";
     ctx.fillRect(padL + idx * bw, h - padB - bh, Math.max(2, bw - 3), bh);
     if (idx % 6 === 0) {
       ctx.fillStyle = "#7D93AA";
@@ -1154,9 +1155,9 @@ function renderTraffic() {
   const hourResets = new Set(m.resets.map(rs => Math.floor(slotOf(rs.ts) / 12)));
   hourResets.forEach(hrIdx => {
     const x = padL + hrIdx * bw + bw / 2;
-    ctx.strokeStyle = COLORS.sleep;
+    ctx.strokeStyle = COLORS.S;
     ctx.beginPath(); ctx.moveTo(x, h - padB); ctx.lineTo(x, h - padB + 6); ctx.stroke();
-    ctx.fillStyle = COLORS.sleep;
+    ctx.fillStyle = COLORS.S;
     ctx.beginPath(); ctx.arc(x, h - padB + 7, 2.3, 0, Math.PI * 2); ctx.fill();
   });
 
@@ -1587,14 +1588,14 @@ async function init() {
     const sleepCount = [...new Set(bundle.report.sleeping.map(s => s.cell))].length;
     const plannedCount = bundle.report.incidents.length - bundle.report.answers.A3;
     const mismatchVendor = Object.entries(bundle.replay.quality.vendors).find(([, v]) => v.mismatch)?.[0];
-    const lastRun = history.find(h => h.state === "completed");
+
     el("subOverview").textContent = `${bundle.replay.availability}% AVAIL`;
     el("subMatrix").textContent = `${bundle.report.cells} NODES · ${bundle.replay.timeline.length} SLOTS`;
     el("subInc").textContent = `${bundle.report.answers.A3} UNPLANNED · ${plannedCount} PLAN`;
     el("subSleep").textContent = `${sleepCount} SUSPECTS (A5)`;
     el("subTraffic").textContent = `${bundle.report.answers.A2} GB · ${bundle.report.resets} RESETS`;
     el("subQuality").textContent = mismatchVendor ? `${mismatchVendor} RATIO AUDIT` : `${bundle.report.duplicates} DEDUP`;
-    el("subPipeline").textContent = `${bundle.rules.workers}W · ${lastRun?.details?.rows_per_second ? Number(lastRun.details.rows_per_second).toLocaleString() + " r/s" : "READY"}`;
+
     el("subHandover").textContent = patch ? "A1–A7 VERIFIED" : "A1–A5 VERIFIED";
 
     el("seekSlider").max = bundle.replay.timeline.length - 1;
@@ -1609,6 +1610,8 @@ async function init() {
     el("statusPill").classList.add("error");
     el("statusText").textContent = "Unavailable";
     setNotice(err.message);
+  } finally {
+    el("loadingScreen").hidden = true;
   }
 }
 
