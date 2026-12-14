@@ -38,11 +38,11 @@ def routed_records(stream, header):
             yield values[2], values
 
 
-def worker(pipe, analyse, cells):
+def worker(pipe, analyse, cells, index):
     with pipe:
         batches = iter(pipe.recv, None)
         try:
-            result = analyse(receive_batches(batches), cells)
+            result = analyse(receive_batches(batches), cells, index)
         except Exception:
             # Consume pending input before replying so neither end blocks on a send.
             error = format_exc()
@@ -68,7 +68,7 @@ def dispatch(path, cells, workers, batch_size, analyse):
         for i in range(workers):
             parent, child = ctx.Pipe()
             pipes.append(parent)
-            process = ctx.Process(target=worker, args=(child, analyse, cells))
+            process = ctx.Process(target=worker, args=(child, analyse, cells, i))
             with child:
                 process.start()
             processes.append(process)
@@ -99,7 +99,7 @@ def dispatch(path, cells, workers, batch_size, analyse):
         for process in processes:
             process.join()
             if process.exitcode:
-                raise RuntimeError(f"Worker exited with code {process.exitcode}")
+                raise ChildProcessError(f"Worker exited with code {process.exitcode}")
         return count, results
     finally:
         for pipe in pipes:

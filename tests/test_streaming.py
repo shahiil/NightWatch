@@ -51,3 +51,60 @@ class StreamingTests(TestCase):
             with self.assertRaises(PermissionError):
                 publish(path, {"version": 2})
         self.assertEqual(json.loads(path.read_text()), {"version": 1})
+
+    def test_recovery_and_snapshot_integrity(self):
+        from contextlib import closing
+        import sqlite3
+        from dispatcher import dispatch
+        from main import run
+        from rules import Rules
+
+        output = self.data / "output"
+        database = output / "nightwatch.db"
+        rules = Rules(workers=2, batch_size=1)
+        attempts = []
+
+        def disconnect_once(path, cells, workers, size, job):
+            attempts.append(1)
+            if len(attempts) == 1:
+                return dispatch(path, cells, workers, size, disconnect)
+            return dispatch(path, cells, workers, size, job)
+
+        with patch("main.dispatch", side_effect=disconnect_once):
+            report = run(self.data, rules, output)
+        self.assertEqual(len(attempts), 2)
+        with closing(sqlite3.connect(database)) as db:
+            self.assertEqual(db.execute("SELECT retries FROM snapshot").fetchone(), (1,))
+            self.assertEqual(db.execute("SELECT sum(observed),sum(traffic_bytes) FROM timeline").fetchone(),
+                             (report["answers"]["A1"], 20))
+            self.assertEqual(db.execute("SELECT count(*) FROM readings").fetchone(), (3,))
+        saved = database.read_bytes()
+        self.feed.write_text(self.sample.replace("0.25", "2"))
+        with patch("main.dispatch", wraps=dispatch) as calls:
+            with self.assertRaisesRegex(RuntimeError, "Invalid PRB"):
+                run(self.data, rules, output)
+            self.assertEqual(calls.call_count, 1)
+        self.assertEqual(database.read_bytes(), saved)
+
+    def test_config_overrides_and_invalid_settings(self):
+        from rules import Rules
+        config = self.data / "rules.json"
+        config.write_text('{"workers": 3, "incident_min_intervals": 3}')
+        rules = Rules.load(config, workers=1)
+        self.assertEqual((rules.workers, rules.incident_min_intervals), (1, 3))
+        with self.assertRaises(ValueError):
+            Rules(batch_size=0)
+        with self.assertRaises(ValueError):
+            Rules(workers=True)
+
+    def test_config_changes_incident_threshold(self):
+        from main import run
+        from rules import Rules
+        self.feed.write_text(self.sample.replace(",300", ",0"))
+        self.assertEqual(run(self.data, Rules(workers=1))["answers"]["A3"], 1)
+        self.assertEqual(run(self.data, Rules(workers=1, incident_min_intervals=3))["answers"]["A3"], 0)
+
+
+def disconnect(records, cells, index):
+    # Exit this test child before it can reply to the parent.
+    raise SystemExit(1)

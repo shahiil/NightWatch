@@ -12,17 +12,33 @@ Use Python 3.11. This stage uses only the standard library. Place kpi_5min.csv, 
     python main.py process --workers 1
     python -m unittest discover -v
 
-Each run replaces output/answers.json and output/profile.json. Use --data PATH to select another input folder.
+The default run builds output/nightwatch.db and exports two JSON files. Use --data PATH to select another input folder.
+
+## Rules and comparison runs
+
+Edit config.json or pass a separate file. Command-line worker and batch-size options override JSON. Rules cover the lateness window in minutes, minimum down and sleeping durations in five-minute intervals, the minimum prior-day traffic per interval in bytes and the number of worker retries. The assessment defaults are in config.json. Keep a different output directory for experiments.
+
+    python main.py process --config config.json --output output/baseline-run
+    python main.py process --config config.json --workers 1 --output output/single-run
+
+## SQLite and failure recovery
+
+Workers insert cleaned readings into private temporary SQLite databases. The parent merges these into a fresh database, creates indexes by cell and by time, verifies unique keys, counts, byte totals and reset totals, then runs SQLite quick_check. Allow space for the previous database, the new build, temporary shards and index construction.
+
+Use short read-only connections to output/nightwatch.db. The snapshot table holds the complete report, applied rules and retry count. The timeline table holds precomputed five-minute network summaries. The readings table stores UTC ISO timestamps, counters, traffic deltas, PRB percentages, availability and call metrics. The cells, maintenance, incidents and sleeping tables support drill-downs. Maintenance times retain IST. One cell may have multiple sleeping windows.
+
+A worker disconnect triggers a full replay from the start in a fresh temporary folder. The default is one retry. Invalid inputs fail without retry. A failed build leaves the previous database in place. A long-lived reader on Windows can block file replacement beyond the half-second retry window. Database and JSON exports publish separately, so the database is authoritative if a JSON export fails. There is no timeout for a stalled worker or checkpoint resume.
+
 
 ## How it works
 
-One reader routes all cells of each site to a single worker. Each worker starts processing as batches arrive. The default is 2,048 rows per worker. Full pipes block the reader, bounding the input backlog. No temporary feed copies are written. The standard header and unquoted rows allow routing by cell ID before parsing the other fields. Quoted rows or reordered headers use Python's CSV parser.
+One reader routes all cells of each site to a single worker. Each worker starts processing as batches arrive. The default is 2,048 rows per worker. Full pipes block the reader, bounding the input backlog. Workers write only cleaned rows to temporary storage. The standard header and unquoted rows allow routing by cell ID before parsing the other fields. Quoted rows or reordered headers use Python's CSV parser.
 
 Each worker keeps at most two hours of timestamp buckets plus the current interval. The highest numeric ingest_seq wins per cell and timestamp. Rows exactly two hours late can still replace an earlier reading. Older arrivals fail the run.
 
 Workers flush in time order. Each cell starts with zero traffic. Subsequent readings contribute the counter difference or the current value after a reset. Results are summed as integer bytes before conversion to GB.
 
-Only 64 parsed timestamps are cached per process. Sleeping-cell comparisons use at most 288 time slots per cell. Output lists can grow with the number of detected events. If analysis fails, the previous report stays available. JSON files are replaced atomically one at a time. Use profile.json as the single snapshot for the console because it contains the answers and evidence together.
+Only 64 parsed timestamps are cached per process. Sleeping-cell comparisons use at most 288 time slots per cell. Output lists can grow with the number of detected events. If analysis fails, the previous report stays available. JSON files are replaced atomically one at a time. Use the database snapshot for the console.
 
 ## Dictionary audit
 
@@ -36,7 +52,16 @@ Mean PRB excludes empty readings and includes zero. The pipeline uses decimal ar
 
 For A5, we flag at least six consecutive fully available intervals with no connected users and no counter increase. Each matching interval a day earlier must have carried at least 10 MB at full availability. This threshold separates the observed multi-GB events from recurring quiet periods. A gap or counter reset makes the corresponding delta unsuitable for comparison. A cell can have several evidence windows but appears once in A5. Detection stops at decommissioning. One prior day provides limited evidence, and this conservative rule can miss short or low-traffic events.
 
-## Measurements through A5
+## Current benchmark including SQLite
+
+Three runs per setting on 277,797 input rows, including process startup, database construction, indexes, validation and JSON exports. All six reports matched the pre-storage reference. Other local activity varied during measurement.
+
+| Workers | Median seconds | Rows/s | Sampled peak RSS MiB |
+|---|---:|---:|---:|
+| 1 | 9.642 | 28,810 | 87.5 |
+| 4 | 7.042 | 39,449 | 158.7 |
+
+## Earlier measurements through A5 without database writes
 
 Local Windows laptop, i5-1135G7, Python 3.11.6, 277,797 input rows. Medians of three fresh CLI runs per configuration, including startup, reading, detection and output. Peak RSS is sampled across the process tree about every 50 ms, so shared pages can be counted twice and brief peaks missed. Runs were sequential and timings vary with system load. All reports matched the baseline in full.
 

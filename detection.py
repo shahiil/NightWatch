@@ -1,13 +1,11 @@
 """Detectors consume clean, chronological readings. All times are UTC."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from rules import Rules
 
 STEP = timedelta(minutes=5)
 DAY = timedelta(days=1)
 IST = timezone(timedelta(hours=5, minutes=30))
-MIN_DOWN = 2
-MIN_SLEEP = 6
-MIN_BASELINE_BYTES = 10_000_000
 
 
 def prb_percent(vendor, raw):
@@ -47,7 +45,8 @@ def merge_incidents(runs, windows):
 
 
 class Detector:
-    def __init__(self, cells):
+    def __init__(self, cells, rules=Rules()):
+        self.rules = rules
         self.cells = cells
         self.retired = {c: datetime.fromisoformat(r["decommissioned_at"])
                         for c, r in cells.items() if r.get("decommissioned_at")}
@@ -73,7 +72,7 @@ class Detector:
         if available == 0:
             kind = "down"
         elif (continuous and available == 300 and volume == 0 and users == 0
-              and prior_ts == ts - DAY and baseline >= MIN_BASELINE_BYTES):
+              and prior_ts == ts - DAY and baseline >= self.rules.sleep_baseline_bytes):
             kind = "sleep"
 
         run = self.active.get(cell)
@@ -90,9 +89,9 @@ class Detector:
         run = self.active.pop(cell, None)
         if not run:
             return
-        if run["kind"] == "down" and run["count"] >= MIN_DOWN:
+        if run["kind"] == "down" and run["count"] >= self.rules.incident_min_intervals:
             self.down.append((self.cells[cell]["site_id"], run["start"], run["end"], cell))
-        elif run["kind"] == "sleep" and run["count"] >= MIN_SLEEP:
+        elif run["kind"] == "sleep" and run["count"] >= self.rules.sleep_min_intervals:
             self.sleep.append(dict(cell=cell, today_bytes=0, users=0, avail_sec=300, **run))
 
     def finish(self):

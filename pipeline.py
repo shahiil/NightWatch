@@ -25,7 +25,7 @@ def interval(value):
     return ts.astimezone(timezone.utc)
 
 
-def clean_readings(records):
+def clean_readings(records, lateness=LATENESS):
     """Keep the highest sequence per cell in each unfinalised time bucket."""
     pending = defaultdict(dict)
     times = []
@@ -34,12 +34,12 @@ def clean_readings(records):
         ts = interval(row["ts"])
         if latest is None or ts > latest:
             latest = ts
-            cutoff = latest - LATENESS
-            # A correction exactly two hours late can still arrive.
+            cutoff = latest - lateness
+            # A correction at the lateness boundary can still arrive.
             while times and times[0] < cutoff:
                 yield from pending.pop(heappop(times)).values()
         elif ts < cutoff:
-            raise ValueError(f"Reading exceeds two-hour lateness at sequence {row['ingest_seq']}")
+            raise ValueError(f"Reading exceeds {lateness} lateness at sequence {row['ingest_seq']}")
 
         if ts not in pending:
             heappush(times, ts)
