@@ -16,9 +16,13 @@ Each run replaces output/answers.json and output/profile.json. Use --data PATH t
 
 ## How it works
 
-The reader streams the feed once into temporary CSV partitions by site. This costs temporary disk space roughly equal to the feed size and workers start after partitioning. Each worker keeps at most two hours of timestamp buckets plus the current interval. The highest numeric ingest_seq wins per cell and timestamp. Rows exactly two hours late can still replace an earlier reading. Older arrivals fail the run.
+One reader routes all cells of each site to a single worker. Each worker starts processing as batches arrive. The default is 2,048 rows per worker. Full pipes block the reader, bounding the input backlog. No temporary feed copies are written. The standard header and unquoted rows allow routing by cell ID before parsing the other fields. Quoted rows or reordered headers use Python's CSV parser.
+
+Each worker keeps at most two hours of timestamp buckets plus the current interval. The highest numeric ingest_seq wins per cell and timestamp. Rows exactly two hours late can still replace an earlier reading. Older arrivals fail the run.
 
 Workers flush in time order. Each cell starts with zero traffic. Subsequent readings contribute the counter difference or the current value after a reset. Results are summed as integer bytes before conversion to GB.
+
+Only 64 parsed timestamps are cached per process. Sleeping-cell comparisons use at most 288 time slots per cell. Output lists can grow with the number of detected events. If analysis fails, the previous report stays available. JSON files are replaced atomically one at a time. Use profile.json as the single snapshot for the console because it contains the answers and evidence together.
 
 ## Dictionary audit
 
@@ -34,6 +38,22 @@ For A5, we flag at least six consecutive fully available intervals with no conne
 
 ## Measurements through A5
 
-One local run per setting on 277,797 input rows gave 33,787 rows/s with one worker and 51,321 rows/s with four. This includes partitioning, worker startup, cleaning, analysis and JSON output. Both reports were identical.
+Local Windows laptop, i5-1135G7, Python 3.11.6, 277,797 input rows. Medians of three fresh CLI runs per configuration, including startup, reading, detection and output. Peak RSS is sampled across the process tree about every 50 ms, so shared pages can be counted twice and brief peaks missed. Runs were sequential and timings vary with system load. All reports matched the baseline in full.
+
+| Pipeline | Workers | Seconds | Rows/s | Peak RSS MiB |
+|---|---:|---:|---:|---:|
+| Temporary CSV partitions (41bbb94) | 1 | 10.728 | 25,896 | 87.5 |
+| Temporary CSV partitions | 4 | 6.444 | 43,107 | 143.7 |
+| Parsed rows via pipes, batches of 512 | 4 | 3.420 | 81,236 | 137.9 |
+| Direct lines via pipes, batches of 2,048 | 1 | 4.226 | 65,731 | 81.0 |
+| Direct lines via pipes, batches of 2,048 | 4 | 2.432 | 114,245 | 139.3 |
+
+In the initial direct-line sweep at 512 rows per batch, 1, 2, 4, 6 and 8 workers took 4.361, 3.513, 3.122, 3.666 and 3.820 seconds respectively. With four workers, batches of 128, 512 and 2,048 took 3.513, 3.122 and 2.956 seconds. The final table uses a separate repeat of the selected settings. Use smaller batches if time to first result matters more than throughput.
+
+The benchmark alone requires psutil. It runs in temporary output folders and checks every parsed JSON report against the first run or a supplied reference.
+
+    python -m pip install psutil
+    python benchmark.py --workers 1 4 --repeat 3
+    python benchmark.py --workers 2 4 6 8 --reference output/profile.json --extra --batch-size 512
 
 The change request and web console are pending.
