@@ -1,4 +1,6 @@
 import argparse
+from uuid import uuid4
+from insights import record
 import json
 import sys
 from contextlib import nullcontext
@@ -38,7 +40,9 @@ def consume(records, cells, rules, cursor):
         count += 1
         ts = interval(row["ts"])
         available, users = int(row["avail_sec"]), int(row["rrc_conn"])
-        if not 0 <= available <= 300 or current < 0 or users < 0:
+        if not 0 <= available <= 300:
+            raise ValueError(f"Invalid availability {available} for {cell} at {ts}")
+        if current < 0 or users < 0:
             raise ValueError(f"Invalid KPI for {cell} at {ts}")
         detector.observe(cell, ts, available, users, volume, reset)
         vendor = cells[cell]["vendor"]
@@ -67,6 +71,21 @@ def process(data, workers, batch_size=2048):
 def run(data, rules, output=None):
     if output:
         output.mkdir(exist_ok=True, parents=True)
+    run_id = uuid4().hex
+    started = perf_counter()
+    record(output, run_id, "started", workers=rules.workers)
+    try:
+        report = execute(data, rules, output, run_id)
+    except Exception as error:
+        record(output, run_id, "failed", reason=(str(error).strip() or type(error).__name__).splitlines()[-1])
+        raise
+    seconds = perf_counter() - started
+    record(output, run_id, "completed", seconds=round(seconds, 3), workers=rules.workers,
+           rows_per_second=round(report["raw"]/seconds))
+    return report
+
+
+def execute(data, rules, output, run_id):
     cells = {r["cell_id"]: r for r in rows(data / "cells.csv", ["cell_id", "site_id", "vendor"])}
     vendors = {key: r["vendor"] for key, r in cells.items()}
     windows = list(rows(data / "maintenance.csv", ["ticket", "site_id", "start_ist", "end_ist"]))
@@ -77,11 +96,12 @@ def run(data, rules, output=None):
             folder = Path(temp) if temp else None
             job = partial(analyse, rules=rules, folder=folder)
             try:
-                raw, results = dispatch(data / "kpi_5min.csv", cells, rules.workers,
+                raw, results, late = dispatch(data / "kpi_5min.csv", cells, rules.workers,
                                         rules.batch_size, job)
             except (EOFError, ConnectionError, ChildProcessError) as exc:
                 if attempt == rules.max_retries:
                     raise
+                record(output, run_id, "retry", attempt=attempt+1, reason=type(exc).__name__)
                 print(f"Worker disconnected ({exc}). Restarting feed, retry {attempt+1}.",
                       file=sys.stderr)
                 continue
@@ -89,7 +109,7 @@ def run(data, rules, output=None):
                 raise ValueError("Empty KPI feed")
             report = aggregate(raw, results, cells, vendors, windows)
             if output:
-                build_snapshot(folder, output / "nightwatch.db", cells, windows, report, rules, attempt)
+                build_snapshot(folder, output / "nightwatch.db", cells, windows, report, rules, attempt, late)
                 publish(output / "profile.json", report)
                 publish(output / "answers.json", report["answers"])
             return report
@@ -132,13 +152,18 @@ def publish(path, obj):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", nargs="?", choices=["process"], default="process")
+    parser.add_argument("command", nargs="?", choices=["process", "serve"], default="process")
     parser.add_argument("--workers", type=int)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("config.json"))
     parser.add_argument("--output", type=Path, default=Path("output"))
     args = parser.parse_args()
+    if args.command == "serve":
+        import uvicorn
+        from api import create_app
+        uvicorn.run(create_app(args.output), host="127.0.0.1", port=8000)
+        sys.exit()
     start = perf_counter()
     rules = Rules.load(args.config, workers=args.workers, batch_size=args.batch_size)
     report = run(args.data, rules, args.output)

@@ -78,6 +78,11 @@ class StreamingTests(TestCase):
             self.assertEqual(db.execute("SELECT sum(observed),sum(traffic_bytes) FROM timeline").fetchone(),
                              (report["answers"]["A1"], 20))
             self.assertEqual(db.execute("SELECT count(*) FROM readings").fetchone(), (3,))
+        from api import create_app
+        from fastapi.testclient import TestClient
+        client = TestClient(create_app(output))
+        self.assertEqual([e["state"] for e in client.get("/api/history").json()],
+                         ["completed", "retry", "started"])
         saved = database.read_bytes()
         self.feed.write_text(self.sample.replace("0.25", "2"))
         with patch("main.dispatch", wraps=dispatch) as calls:
@@ -85,6 +90,8 @@ class StreamingTests(TestCase):
                 run(self.data, rules, output)
             self.assertEqual(calls.call_count, 1)
         self.assertEqual(database.read_bytes(), saved)
+        self.assertEqual(client.get("/api/history").json()[0]["state"], "failed")
+        self.assertEqual(client.get("/api/replay").json()["report"]["answers"], report["answers"])
 
     def test_config_overrides_and_invalid_settings(self):
         from rules import Rules

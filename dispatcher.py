@@ -1,5 +1,6 @@
 """One reader routes each site to a dedicated process via bounded OS pipes."""
 import csv
+from pipeline import interval
 from itertools import chain
 from multiprocessing import get_context
 from traceback import format_exc
@@ -63,7 +64,8 @@ def dispatch(path, cells, workers, batch_size, analyse):
     # Spawn prevents children inheriting unrelated pipe ends on Unix.
     ctx = get_context("spawn")
     pipes, processes = [], []
-    count = 0
+    count = late = 0
+    latest = None
     try:
         for i in range(workers):
             parent, child = ctx.Pipe()
@@ -79,6 +81,11 @@ def dispatch(path, cells, workers, batch_size, analyse):
             if sorted(header) != sorted(FIELDS):
                 raise ValueError(f"Unexpected KPI columns: {header}")
             for cell, values in routed_records(stream, header):
+                timestamp = interval(values.split(",", 2)[1] if isinstance(values, str) else values[1])
+                if latest is None or timestamp > latest:
+                    latest = timestamp
+                elif timestamp < latest:
+                    late += 1
                 i = routes[cell]
                 batch = batches[i]
                 batch.append(values)
@@ -100,7 +107,7 @@ def dispatch(path, cells, workers, batch_size, analyse):
             process.join()
             if process.exitcode:
                 raise ChildProcessError(f"Worker exited with code {process.exitcode}")
-        return count, results
+        return count, results, late
     finally:
         for pipe in pipes:
             pipe.close()

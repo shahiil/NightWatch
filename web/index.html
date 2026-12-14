@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NightWatch · Operations preview</title>
+<style>
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:20px;font:15px/1.55 system-ui;color:#e3edf8;background:#0d1520}
+h1,h2,h3,p{margin:6px 0 12px}h2{font-size:19px}small,label,summary{color:#b4c7da}a{color:#64d9ef}
+section,details{margin:14px 0;padding:16px;background:#132133;border:1px solid #314257;border-radius:8px}
+button,input,select{font:inherit;background:#1b3248;color:inherit;border:1px solid #45617c;border-radius:5px;padding:5px 10px;max-width:100%}
+button,select,summary{cursor:pointer}button:hover{border-color:#66d9ef}input[type=number]{width:100px}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}input[type=range]{flex:1;min-width:125px}
+canvas{width:100%;display:block}#map{cursor:crosshair}#scroll{max-height:310px;overflow:auto}#clock{font-variant-numeric:tabular-nums}
+pre{white-space:pre-wrap;max-height:320px;overflow:auto}#notice{color:#ffbc71}strong{color:#64d9ef}
+</style>
+<header class="row"><h1>NightWatch <small>· Operations preview</small></h1><a href="/api/handover">Download handover ↓</a></header>
+<p id="notice" role="alert">Loading the latest snapshot…</p>
+<div id="body" hidden>
+<p id="summary"></p>
+<section><h2>Network replay · UTC</h2>
+<div class="row"><button id="play">Play</button><select id="speed" aria-label="Playback speed"><option value="1">1×</option><option value="5">5×</option><option value="10">10×</option><option value="50">50×</option></select>
+<input id="seek" type="range" min="0" aria-label="Replay interval"><strong id="clock"></strong></div>
+<p id="frame"></p><canvas id="traffic" width="1100" height="82" aria-label="Traffic per interval"></canvas>
+<p id="active"></p>
+<div class="row"><input id="filter" placeholder="Find a cell or site" aria-label="Find a cell or site"><small id="legend"></small></div>
+<p id="hover">Select a square to inspect a cell.</p><div id="scroll"><canvas id="map" aria-label="Network health by cell and time"></canvas></div></section>
+<section><h2>Incident explorer</h2><select id="incident" aria-label="Select an incident"></select><p id="incidentInfo"></p><div id="affected" class="row"></div></section>
+<section id="investigate"><h2>Cell investigation · sleeping suspects</h2><div class="row" id="suspects"></div>
+<h3 id="cell"></h3><small id="criteria"></small><div id="evidence"></div>
+<p>Downlink traffic · <span style="color:#60d9ef">Day 1</span> / <span style="color:#ffc165">Day 2</span> · 00:00–24:00 UTC</p>
+<canvas id="compare" width="1100" height="140"></canvas><pre id="peers"></pre></section>
+<section><h2>Rule simulator</h2><form id="sim" class="row">
+<label>Down intervals <input name="incident_min_intervals" required type="number" min="1" max="576"></label>
+<label>Sleeping intervals <input name="sleep_min_intervals" required type="number" min="1" max="288"></label>
+<label>Prior MB / slot <input name="baseline" required type="number" step="0.000001" min="0.000001"></label>
+<button>Compare with baseline</button></form><pre id="delta"></pre></section>
+<details><summary>Data quality</summary><pre id="quality"></pre></details>
+<details><summary>Traffic by vendor, cluster and site</summary><pre id="breakdown"></pre></details>
+<details><summary>Pipeline and recovery history</summary><button id="refresh">Refresh history</button><pre id="history"></pre></details>
+</div><script src="/console.js"></script></html>

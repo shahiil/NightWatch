@@ -1,5 +1,6 @@
 """Private worker databases are disposable. Only a verified build can go live."""
 import json
+from insights import prepare
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime
@@ -21,7 +22,7 @@ def shard(folder, index):
         yield db.cursor()
 
 
-def build_snapshot(folder, destination, cells, windows, report, rules, retries):
+def build_snapshot(folder, destination, cells, windows, report, rules, retries, late):
     staged = folder / "snapshot.db"
     with closing(sqlite3.connect(staged)) as db:
         db.execute(f"CREATE TABLE readings ({COLUMNS})")
@@ -66,6 +67,12 @@ def build_snapshot(folder, destination, cells, windows, report, rules, retries):
                             "coalesce(sum(reset),0) FROM readings").fetchone()
         if totals != (report["answers"]["A1"], report["total_bytes"], report["resets"]):
             raise ValueError("Stored readings disagree with the pipeline report")
+        db.row_factory = sqlite3.Row
+        replay = prepare(db, report, late)
+        db.row_factory = None
+        with db:
+            db.execute("CREATE TABLE replay(payload TEXT)")
+            db.execute("INSERT INTO replay VALUES (?)", (json.dumps(replay),))
         if db.execute("PRAGMA quick_check").fetchone() != ("ok",):
             raise ValueError("SQLite integrity check failed")
 
