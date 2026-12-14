@@ -2,7 +2,7 @@
 
 # NightWatch
 
-The first milestone computes clean readings (A1) and downlink traffic in decimal GB (A2). It also profiles PRB units for the next stage.
+NightWatch processes a 48-hour feed and writes A1 through A5 to output/answers.json. See output/profile.json for site incidents, matching maintenance tickets, sleeping-cell evidence and data quality metrics.
 
 ## Run locally
 
@@ -24,8 +24,16 @@ Workers flush in time order. Each cell starts with zero traffic. Subsequent read
 
 The dictionary reverses the BRAVO and CHARLIE PRB units. Of 107,977 nonempty clean BRAVO readings, 107,738 exceed 1 and the maximum is 99.5. All 49,450 nonempty CHARLIE readings are at most 0.995. ALPHA peaks at 99.5. Convert only CHARLIE ratios to percentages when computing A4.
 
-## Initial measurements
+## Detection rules
 
-One local run per setting on 277,797 input rows gave 27,487 rows/s with one worker and 36,113 rows/s with four. This includes partitioning, worker startup, cleaning, traffic, profiling and JSON output. Both reports were identical. These figures cover the first milestone only.
+Two or more adjacent five-minute intervals with zero available seconds form a cell outage. Missing intervals break a run. At each site, overlapping outages merge. The end is exclusive, so adjacent outages remain separate. A single approved window must cover the entire merged event. Maintenance times are converted from IST to UTC.
 
-Incident classification, sleeping-cell detection, normalised mean PRB, the change request and web console are pending.
+Mean PRB excludes empty readings and includes zero. The pipeline uses decimal arithmetic and rounds the final result to two places.
+
+For A5, we flag at least six consecutive fully available intervals with no connected users and no counter increase. Each matching interval a day earlier must have carried at least 10 MB at full availability. This threshold separates the observed multi-GB events from recurring quiet periods. A gap or counter reset makes the corresponding delta unsuitable for comparison. A cell can have several evidence windows but appears once in A5. Detection stops at decommissioning. One prior day provides limited evidence, and this conservative rule can miss short or low-traffic events.
+
+## Measurements through A5
+
+One local run per setting on 277,797 input rows gave 33,787 rows/s with one worker and 51,321 rows/s with four. This includes partitioning, worker startup, cleaning, analysis and JSON output. Both reports were identical.
+
+The change request and web console are pending.
