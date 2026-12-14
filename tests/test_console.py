@@ -62,6 +62,19 @@ class ConsoleTests(TestCase):
                 self.assertTrue(response.content.startswith(b"%PDF"))
         self.assertEqual(self.client.get("/api/export/revised.csv").status_code, 404)
 
+    def test_traffic_simulation_is_isolated(self):
+        with self.feed.open("a") as f:
+            f.write("5,2026-12-07T00:10:00Z,A,2,14,0,0,0,300\n"
+                    "6,2026-12-07T00:20:00Z,A,100000002,14,0,0,0,300\n")
+        run(self.root, Rules(workers=1), self.output)
+        baseline = self.client.get("/api/replay").json()
+        settings = dict(incident_min_intervals=2, sleep_min_intervals=6, sleep_baseline_bytes=1)
+        for rule, removed in [("official",0),("skip_resets",2),("skip_gaps",100000000)]:
+            sim = self.client.post("/api/simulate", json=dict(settings, traffic_rule=rule)).json()
+            self.assertEqual(sim["excluded_bytes"], removed)
+            self.assertEqual(sim["total_bytes"], baseline["report"]["total_bytes"] - removed)
+        self.assertEqual(self.client.get("/api/replay").json(), baseline)
+
     def test_bad_availability_is_reported(self):
         self.feed.write_text(self.feed.read_text().replace(",300", ",301"))
         with self.assertRaisesRegex(RuntimeError, "Invalid availability"):
@@ -119,6 +132,11 @@ class ConsoleTests(TestCase):
         publish(self.output/"change.json", result)
         self.assertEqual(self.client.get("/api/change").json()["answers"], result["answers"])
         self.assertIn("Collector revision", self.client.get("/api/handover").text)
+        from verify import verify
+        publish(self.output/"answers.json", result["answers"])
+        self.assertTrue(all(verify(self.output, late).values()))
+        publish(self.output/"answers.json", dict(result["answers"], A7=999))
+        self.assertFalse(verify(self.output, late)["Revised incidents"])
         publish(self.output/"change.json", dict(result, snapshot_ns=0))
         self.assertIsNone(self.client.get("/api/change").json())
         self.assertEqual(initial, database.read_bytes())

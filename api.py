@@ -4,6 +4,8 @@ import json
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
+from decimal import Decimal
+from typing import Literal
 import sqlite3
 from threading import Lock
 
@@ -17,6 +19,7 @@ from pipeline import interval
 
 
 class Scenario(BaseModel):
+    traffic_rule: Literal["official", "skip_resets", "skip_gaps"] = "official"
     incident_min_intervals: int = Field(ge=1, le=576)
     sleep_min_intervals: int = Field(ge=1, le=288)
     sleep_baseline_bytes: int = Field(ge=1, le=10**12)
@@ -188,11 +191,27 @@ def create_app(output=Path("output")):
         return PlainTextResponse(text, headers={
             "Content-Disposition": 'attachment; filename="NightWatch-handover.md"'})
 
+    @lru_cache(maxsize=2)
+    def excluded_traffic(generation, rule):
+        with connect(database) as db:
+            if rule == "skip_resets":
+                query = "SELECT count(*),coalesce(sum(traffic_bytes),0) FROM readings WHERE reset=1"
+            else:
+                query = """WITH series AS (
+                    SELECT traffic_bytes, unixepoch(ts) AS t,
+                    lag(unixepoch(ts)) OVER (PARTITION BY cell_id ORDER BY ts) AS previous
+                    FROM readings)
+                    SELECT count(*),coalesce(sum(traffic_bytes),0) FROM series WHERE t-previous>300"""
+            return tuple(db.execute(query).fetchone())
+
     @app.post("/api/simulate")
     def simulate(rules: Scenario):
         if not lock.acquire(blocking=False):
             raise HTTPException(409, "A comparison is running")
         try:
+            generation = version()
+            skipped, excluded = (0, 0) if rules.traffic_rule == "official" else excluded_traffic(
+                generation, rules.traffic_rule)
             with connect(database) as db:
                 original = json.loads(db.execute("SELECT report_json FROM snapshot").fetchone()[0])
                 cells = {r["cell_id"]: dict(r) for r in db.execute("SELECT * FROM cells")}
@@ -209,8 +228,13 @@ def create_app(output=Path("output")):
                 detector.finish()
                 detector.sleep.sort(key=lambda e: (e['cell'], e['start']))
                 incidents = merge_incidents(detector.down, rows(db, "SELECT * FROM maintenance"))
-                return dict(before=original["answers"],
-                            after={**original["answers"], "A3": sum(not e["planned"] for e in incidents),
+                if generation != version():
+                    raise HTTPException(409, "Snapshot changed. Run the scenario again.")
+                volume = original["total_bytes"] - excluded
+                return dict(before=original["answers"], traffic_rule=rules.traffic_rule,
+                            excluded_intervals=skipped, excluded_bytes=excluded, total_bytes=volume,
+                            after={**original["answers"], "A2": f"{Decimal(volume)/10**9:.2f}",
+                                   "A3": sum(not e["planned"] for e in incidents),
                                    "A5": ",".join(sorted({e["cell"] for e in detector.sleep}))},
                             incidents=incidents, sleeping=detector.sleep)
         finally:

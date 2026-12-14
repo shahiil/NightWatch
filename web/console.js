@@ -191,13 +191,14 @@ async function init(){
   form.elements.baseline.value=rules.sleep_baseline_bytes/1e6;
   form.onsubmit=async e=>{
     e.preventDefault();show("delta","Calculating…");
-    const p=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,+v]));
+    const p=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,k==="traffic_rule"?v:+v]));
     p.sleep_baseline_bytes=Math.round(p.baseline*1e6);delete p.baseline;
     try{
       const result=await get("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
       show("delta",["Unplanned incidents   "+result.before.A3+" → "+result.after.A3,
         "Suspects before   "+(result.before.A5||"none"),"Suspects after    "+(result.after.A5||"none"),
-        "Traffic stays at "+result.after.A2+" GB under these detection rules."].join("\n"));
+        "Traffic   "+result.before.A2+" GB to "+result.after.A2+" GB",
+        result.excluded_intervals+" intervals excluded from traffic only ("+gb(result.excluded_bytes)+"). Saved answers unchanged."].join("\n"));
     }catch(e){show("delta",e.message)}
   };
   el("body").hidden=false;show("notice","");

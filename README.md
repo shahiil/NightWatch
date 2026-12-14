@@ -20,7 +20,7 @@ The UTC replay begins at midnight. One step advances five minutes, with one step
 
 The replay payload is prepared once during processing. Gaps count missing active slots in the assessment's 48-hour window starting at midnight UTC on the first observed date. Retired slots are separate. Availability divides available seconds by possible seconds for observed active readings only. Out-of-order rows have timestamps earlier than the latest timestamp already seen anywhere in the raw stream. Arrival delay in wall-clock time is unknown. Vendor scale flags use observed ranges and are heuristics. Invalid cleaned availability stops publication and appears in failure history. The history panel reads the 100 latest events from output/history.db, including retries and failed runs.
 
-The simulator applies the same rules to candidate intervals from the stored clean readings and compares A3 and A5 without changing the snapshot. Ingestion settings require a separate CLI run. The simulator does not predict an unreleased traffic rule.
+The simulator applies the same rules to candidate intervals from the stored clean readings and compares A3 and A5 without changing the snapshot. Ingestion settings require a separate CLI run. The traffic selector can exclude reset intervals or the first reading after each telemetry gap from the simulated traffic total. Detection already excludes those deltas from sleeping evidence. These exploratory choices do not change official results or write to the snapshot.
 
 The default run builds output/nightwatch.db and exports two JSON files. Use --data PATH to select another input folder.
 
@@ -43,6 +43,12 @@ Place kpi_late.csv in the project root or data/. A normal default process run ap
 The change command reads the late file, indexed histories of touched cells and saved down candidates. It never opens kpi_5min.csv. Highest ingest_seq wins per cell and slot. The corrected cell history replaces its contribution to total traffic, including the next counter delta and resets. All cells use a three-slot minimum before site merging and maintenance classification. Reapplying the file starts from the same immutable baseline.
 
 The replay, simulator and profile.json describe A1–A5. The combined output/answers.json adds A6 and A7. See output/change.json for the revised incident list and patch counts. Use --late explicitly with custom data directories.
+
+### Independent cross-check
+
+    python verify.py --late kpi_late.csv
+
+This optional command checks the late file digest and snapshot version, reproduces both traffic totals and site incident lists with SQLite window functions, and compares them to the saved answers. It scans the local SQLite readings and uses temporary SQL tables. The incremental change command remains independent. A failure exits with a nonzero status. The verifier checks agreement between the saved original answers and the combined output. It does not independently identify sleeping cells or verify the assessment receipt.
 
 ## Rules and comparison runs
 
@@ -101,7 +107,20 @@ Run python benchmark_api.py against a running local server. The measured medians
 | Repeated cell lookup | 71.14 | 6.48 |
 | Default simulation | 1389.43 | 14.83 |
 
-## Current benchmark including SQLite, quality checks and replay
+## Clean environment benchmark through A7
+
+A fresh Python 3.11 virtual environment passed pip check and all 28 tests. A full build reproduced all seven saved answers. Three timed runs per setting included validation, database creation, analytics, quality checks, replay and the late collector revision. Throughput divides the original 277,797 feed rows by total elapsed time. The 88 late rows are included in elapsed time only. The benchmark compares the original profile to its reference. Run verify.py separately for the revised results.
+
+    python benchmark.py --workers 1 4 --repeat 3 --reference output/profile.json --extra --late "D:\Personal Projects\NightWatch\kpi_late.csv"
+
+Replace the final argument with the absolute late file path on the benchmark machine.
+
+| Workers | Median seconds | Rows/s | Sampled peak RSS MiB |
+|---|---:|---:|---:|
+| 1 | 8.228 | 33,762 | 99.1 |
+| 4 | 6.058 | 45,855 | 179.4 |
+
+## Earlier benchmark including SQLite, quality checks and replay
 
 Three runs per setting on 277,797 input rows, including process startup, database construction, indexes, validation and JSON exports. All six reports matched the pre-storage reference. Other local activity varied during measurement.
 
@@ -132,4 +151,6 @@ The benchmark alone requires psutil. It runs in temporary output folders and che
     python benchmark.py --workers 1 4 --repeat 3
     python benchmark.py --workers 2 4 6 8 --reference output/profile.json --extra --batch-size 512
 
-The assessment receipt and final visual design remain pending.
+## Scope and remaining work
+
+Recovery replays the entire feed after a failed worker. Checkpoint resume and a separate Rust implementation were left out to keep the local build simple. The assessment receipt and final visual design remain pending.
